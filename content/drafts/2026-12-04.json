@@ -1,0 +1,16 @@
+{
+  "title": "Operational Instincts Over Operational Checklists",
+  "slug": "operational-instincts-over-checklists",
+  "description": "A reflection on why production engineering maturity is about developing judgment in the moment, not following prescribed runbooks",
+  "tags": [
+    "engineering philosophy",
+    "production systems",
+    "backend engineering",
+    "distributed systems"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "The most valuable thing production systems have taught me isn't a pattern or a framework. It's the ability to stay calibrated when things are breaking and the runbook doesn't apply.\n\nRunbooks matter. Observability matters. Incident processes matter. But there's a layer underneath all of that — a kind of operational instinct — that only develops from repeated exposure to systems under pressure. You start to recognize the shape of a problem before you've fully diagnosed it. You make the call to roll back or hold because you understand the system's blast radius, not because a document told you to.\n\nWhat I've noticed is that engineers who grow fastest in production environments share one habit: they treat every incident as a primary source of information, not just a problem to close. They ask what the system was actually telling them before the alert fired. They notice the lag between cause and symptom. They update their mental model of the system, not just the postmortem doc.\n\nThis is harder to teach than any technical skill. You can't replicate it in a staging environment or a whiteboard interview. It accumulates. And it's the reason experienced engineers often make better decisions faster — not because they're smarter, but because they've built a richer internal map of how production systems fail.\n\nIf you're early in your career with distributed systems: don't just fix the incident. Study what surprised you about it. That's the actual compounding investment.\n\nWhat's been your biggest recalibration moment from a production failure?",
+  "social_post": "Runbooks help. But the real production skill is operational instinct — recognizing the shape of a failure before you've diagnosed it. That only comes from treating every incident as a primary source of information, not just a ticket to close.",
+  "created_at": "2026-12-04T02:36:21Z",
+  "type": "linkedin"
+}
