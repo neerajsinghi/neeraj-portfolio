@@ -1,0 +1,16 @@
+{
+  "title": "Incident Postmortems Done Right",
+  "slug": "incident-postmortems-done-right",
+  "description": "A take on what makes postmortems actually useful versus performative, aimed at senior backend and platform engineers.",
+  "tags": [
+    "engineering culture",
+    "incident management",
+    "team practices",
+    "backend engineering"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "Most postmortems are written to close a ticket, not to change anything.\n\nAfter enough production incidents, a pattern becomes clear. Teams that run postmortems well don't treat them as documentation exercises. They treat them as the most honest conversation a team can have about how their system actually behaves versus how they assumed it would. That gap — between design intent and production reality — is where most of the real learning lives.\n\nWhat separates useful postmortems from performative ones usually comes down to a few things:\n\n— The timeline is reconstructed carefully, not from memory alone. Logs, traces, and alerts get pulled before anyone writes a single word of narrative.\n— Contributing factors get more attention than root cause. Production failures are rarely one thing. The search for a single root cause often stops the conversation too early.\n— Action items are owned by individuals with actual deadlines, not vague team commitments that dissolve in the next sprint.\n— The postmortem is shared beyond the immediate team. The engineers most likely to prevent the next incident sometimes sit in adjacent services.\n\nThe blameless framing matters, but it can be overused as a shield against honest analysis. Blameless doesn't mean consequence-free for systems or processes. It means the focus stays on what the system allowed to happen, not on who was holding the keyboard.\n\nThe best postmortem culture I've seen treats these documents as living signals about system maturity. When the same failure modes keep appearing across different incidents, that's not bad luck. That's a conversation about architecture, ownership, or investment that hasn't happened yet.\n\nWhat's the most useful change your team made because of a postmortem? Genuinely curious what actually moved the needle.",
+  "social_post": "Most postmortems are written to close a ticket, not to change anything. The gap between design intent and production reality is where real learning lives. Blameless doesn't mean consequence-free for systems. What change did a postmortem actually drive for your team?",
+  "created_at": "2026-12-12T02:38:36Z",
+  "type": "linkedin"
+}
