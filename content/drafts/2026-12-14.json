@@ -1,0 +1,16 @@
+{
+  "title": "On Operational Humility in Production Systems",
+  "slug": "operational-humility-production-systems",
+  "description": "Reflections on the mindset shifts that come from years of running systems in production — particularly around uncertainty, failure, and restraint.",
+  "tags": [
+    "backend engineering",
+    "production systems",
+    "engineering philosophy",
+    "distributed systems"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "The systems that humbled me most weren't the ones that failed loudly. They were the ones that failed quietly, at the edges, in ways nobody anticipated during design.\n\nAfter years building production backends — distributed services, data pipelines, cloud infrastructure — the clearest pattern I've noticed isn't about tooling choices or architecture styles. It's about how engineers relate to uncertainty.\n\nA few things I've come to actually believe:\n\n— Complexity you introduce in confidence is harder to remove than complexity you inherit. You'll defend your own decisions longer than they deserve.\n\n— The gap between \"works in staging\" and \"survives production\" is mostly a failure of imagination about state, timing, and load. Not a knowledge gap — an imagination gap.\n\n— Operational readiness is a design constraint, not a checklist you run after the fact. If you can't explain how you'll detect and respond to failure before you ship, the design isn't done.\n\n— Restraint is a skill. Knowing what not to build, what not to abstract, what not to optimize yet — that's where a lot of senior engineering judgment actually lives.\n\nNone of this came from reading. It came from carrying a pager, watching dashboards during traffic spikes, and sitting in postmortems long enough to notice which assumptions kept showing up as contributing factors.\n\nThe engineers I trust most in production settings aren't the ones who sound most confident in design reviews. They're the ones who build in escape hatches, instrument their assumptions, and treat their own mental models as hypotheses.\n\nWhat's a production experience that genuinely changed how you approach system design?",
+  "social_post": "The systems that humbled me most failed quietly, at the edges. After years in production: restraint is a skill, operational readiness is a design constraint, and your mental models are hypotheses — not facts. What changed how you think about system design?",
+  "created_at": "2026-12-14T02:40:00Z",
+  "type": "linkedin"
+}
