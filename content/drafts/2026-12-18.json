@@ -1,0 +1,16 @@
+{
+  "title": "From Mid to Senior: The Shift That Actually Matters",
+  "slug": "mid-to-senior-backend-engineer-shift",
+  "description": "Explores what actually separates mid-level from senior backend engineers beyond technical skill — focusing on ownership, context, and judgment.",
+  "tags": [
+    "career growth",
+    "backend engineering",
+    "Go",
+    "engineering leadership"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "The jump from mid to senior isn't about knowing more Go or designing cleaner APIs. Most mid-level engineers I've worked with already have solid technical chops. The gap is almost always something else.\n\nHere's what I've seen separate engineers who get there from those who stall:\n\n**They stop waiting for context and start generating it.** Senior engineers don't just execute on requirements — they ask why a decision was made two sprints ago, trace a bug to a flawed assumption in the original design, and flag when a new feature conflicts with something upstream. They carry the system's history in their head and use it.\n\n**They treat ambiguity as part of the job, not a blocker.** Mid-level engineers often want clearer tickets before starting. Senior engineers write the clarity themselves — in a doc, a Slack thread, a design note — and move the team forward. That skill compounds quietly over time, and it's one of the hardest things to teach.\n\n**They make the people around them more effective.** This doesn't always look like formal mentoring. Sometimes it's a well-placed comment in a PR, a 15-minute pairing session before someone goes down a wrong path, or asking the question in a meeting that everyone else was thinking. The impact is real even when it's invisible on a performance review.\n\n**Their scope expands because they've earned trust in the edges.** The engineers who get more ownership aren't necessarily the loudest or the most prolific committers. They're the ones who showed good judgment when things were unclear — in an incident, a tradeoff call, a conversation with a stakeholder.\n\nNone of this is unique to Go or backend work, but it shows up clearly there. Distributed systems have a lot of edges. How you handle those edges is what gets noticed.\n\nIf you're at the mid level right now — what's the gap you're actively working on closing?",
+  "social_post": "The jump from mid to senior isn't about knowing more Go. It's about generating context, handling ambiguity, and making the people around you more effective. The technical bar matters — but it's rarely the actual gap.",
+  "created_at": "2026-12-18T02:33:30Z",
+  "type": "linkedin"
+}
