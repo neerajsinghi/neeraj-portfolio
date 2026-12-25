@@ -1,0 +1,16 @@
+{
+  "title": "Incident Postmortem Culture",
+  "slug": "incident-postmortem-culture-engineering-teams",
+  "description": "Explores how the quality of incident postmortems reveals the true health of an engineering team's learning culture.",
+  "tags": [
+    "engineering culture",
+    "incident management",
+    "backend engineering",
+    "team practices"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "How a team handles a postmortem tells you more about its engineering culture than almost anything else.\n\nAnyone can write clean code when nothing is on fire. The real signal is what happens after something breaks in production — and whether the team treats that moment as a threat or as material.\n\nI've seen postmortems done well and done poorly. The poorly done ones share a pattern: they're written to close a ticket, not to surface understanding. They identify a proximate cause, assign a few action items that quietly expire, and get filed away. The team moves on. The same class of failure resurfaces six months later wearing a different disguise.\n\nThe well-done ones feel different. They ask uncomfortable questions without pointing fingers. They trace the failure back through system assumptions, not just code paths. They ask why the monitoring didn't catch it earlier, why the runbook was ambiguous, why the on-call engineer had to make a judgment call under pressure with incomplete context. And critically — they produce changes that actually get implemented.\n\nA few things that separate useful postmortems from performative ones:\n\n— The timeline is reconstructed honestly, not sanitized\n— Contributing factors include process and tooling gaps, not just the triggering event\n— Action items have owners and are tracked the same way engineering work is tracked\n— The document is shared broadly enough to let other teams learn from it\n\nPostmortem culture is downstream of psychological safety. If engineers fear blame, they'll write postmortems that protect people rather than expose systems. And if the organization doesn't act on the action items, engineers learn quickly that the whole exercise is theater.\n\nFor senior engineers and tech leads — the postmortem is one of the highest-leverage moments you have to shape how your team thinks about reliability and learning. It's worth treating it seriously.\n\nWhat's one thing you've seen make postmortems genuinely useful — or quietly useless — in a team you've been part of?",
+  "social_post": "How a team handles a postmortem reveals more about engineering culture than almost anything else. Are they writing to close a ticket — or to actually learn? The difference compounds over time. What makes postmortems useful vs. theater in your experience?",
+  "created_at": "2026-12-02T02:42:33Z",
+  "type": "linkedin"
+}

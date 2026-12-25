@@ -120,21 +120,21 @@ export default function Page() {
 
       <header>
         <div className="wrap nav">
-          <div className="brand">
-            <span className="blink">▸</span> <b>neeraj</b>singhi<span className="blink">_</span>
-          </div>
-          <nav className="nav-links">
+          <a className="brand" href="#top">
+            Neeraj Singhi
+          </a>
+          <nav className="nav-links" aria-label="Sections">
             <a href="#about">About</a>
             <a href="#stack">Stack</a>
             <a href="#work">Work</a>
             <a href="#projects">Projects</a>
             <a href="/blogs">Blogs</a>
-            <a href="#agent">Ask AI</a>
-            <span className="pill">
-              <span className="dot" />
-              Open to Senior / Staff / Lead roles
-            </span>
+            <a href="#contact">Contact</a>
           </nav>
+          <span className="pill">
+            <span className="dot" />
+            Open to Senior, Staff and Lead roles
+          </span>
         </div>
       </header>
 
@@ -150,8 +150,8 @@ export default function Page() {
 
       <footer>
         <div className="wrap">
-          <span>© {new Date().getFullYear()} Neeraj Singhi · Delhi, India</span>
-          <span>Golang developer · Node.js · TypeScript · RAG + tool-use (MCP pattern) · Next.js</span>
+          <span>© {new Date().getFullYear()} Neeraj Singhi, Delhi, India</span>
+          <span>Golang developer. Built with Go, Next.js and a RAG agent with tool use.</span>
         </div>
       </footer>
       <script
