@@ -1,39 +1,44 @@
 import { ImageResponse } from "next/og";
+import { og, ogFonts } from "../lib/og";
 
 export const alt = "Neeraj Singhi, Senior Go (Golang) Developer and Backend Lead";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function OpenGraphImage() {
+export default async function OpenGraphImage() {
     return new ImageResponse(
         (
             <div
                 style={{
-                    alignItems: "flex-start",
-                    background: "#08101d",
-                    color: "#f2f6ff",
+                    background: og.bg,
+                    backgroundImage: og.glow,
+                    color: og.text,
                     display: "flex",
                     flexDirection: "column",
+                    fontFamily: og.body,
                     height: "100%",
-                    justifyContent: "center",
-                    padding: "72px 84px",
+                    justifyContent: "space-between",
+                    padding: "76px 84px 64px",
                     width: "100%",
                 }}
             >
-                <div style={{ color: "#45e0c1", display: "flex", fontSize: 25, letterSpacing: 0 }}>
-                    GO (GOLANG) · NODE.JS · TYPESCRIPT · AI
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                    <div style={{ display: "flex", fontFamily: og.display, fontSize: 122, fontWeight: 700, letterSpacing: -3, lineHeight: 1 }}>
+                        Neeraj Singhi
+                    </div>
+                    <div style={{ color: og.teal, display: "flex", fontSize: 42, marginTop: 30 }}>
+                        Senior Golang developer &amp; backend lead.
+                    </div>
                 </div>
-                <div style={{ display: "flex", fontSize: 72, fontWeight: 700, letterSpacing: 0, marginTop: 34 }}>
-                    Neeraj Singhi
-                </div>
-                <div style={{ color: "#aebbd1", display: "flex", fontSize: 43, letterSpacing: 0, marginTop: 18 }}>
-                    Senior Golang Developer &amp; Backend Lead
-                </div>
-                <div style={{ borderTop: "2px solid #25334a", color: "#f4bf5f", display: "flex", fontSize: 25, marginTop: 52, paddingTop: 24, width: "100%" }}>
-                    10+ years · Senior / Staff / Lead · AWS · Microservices · RAG
+                <div style={{ alignItems: "flex-end", borderTop: `2px solid ${og.line}`, display: "flex", fontSize: 27, justifyContent: "space-between", paddingTop: 28, width: "100%" }}>
+                    <div style={{ color: og.muted, display: "flex", flexDirection: "column", lineHeight: 1.4 }}>
+                        <span>10+ years of Go, Node.js and TypeScript on AWS.</span>
+                        <span>Now leading AI and RAG work.</span>
+                    </div>
+                    <div style={{ color: og.dim, display: "flex" }}>neerajsinghi.com</div>
                 </div>
             </div>
         ),
-        size
+        { ...size, fonts: await ogFonts() }
     );
 }
