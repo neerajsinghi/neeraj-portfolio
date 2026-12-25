@@ -50,7 +50,6 @@ export default async function BlogsPage() {
             <main className="blog-page">
                 <div className="wrap">
                     <div className="blog-intro">
-                        <span className="eyebrow">Engineering notes</span>
                         <h1>Systems, software, and the decisions between them.</h1>
                         <p>Practical writing about Go, distributed backends, cloud infrastructure, and applied AI.</p>
                     </div>
@@ -69,7 +68,7 @@ export default async function BlogsPage() {
                                     </div>
                                     <h2><Link href={`/blogs/${post.slug}`}>{post.title}</Link></h2>
                                     <p>{post.description}</p>
-                                    <Link className="blog-read" href={`/blogs/${post.slug}`}>Read article <span aria-hidden="true">→</span></Link>
+                                    <Link className="blog-read" href={`/blogs/${post.slug}`}>Read article</Link>
                                 </article>
                             ))}
                         </div>

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"neeraj-portfolio/backend/internal/content"
@@ -18,11 +20,23 @@ type Result struct {
 	ID       string `json:"id,omitempty"`
 	URL      string `json:"url,omitempty"`
 	Draft    bool   `json:"draft"`
+	// Images is how many images were attached. Warning explains why a post
+	// went out with fewer images than the bundle carries.
+	Images  int    `json:"images,omitempty"`
+	Warning string `json:"warning,omitempty"`
 }
 
 type Client struct {
 	httpClient *http.Client
+	// LocalRoot, when set, is the repository checkout that bundle image paths
+	// are read from before falling back to their public URLs.
+	LocalRoot string
 }
+
+const (
+	maxLinkedInImages = 4
+	maxImageBytes     = 8 << 20
+)
 
 // LinkedIn's "little" commentary format reserves these characters for mentions/hashtags;
 // unescaped occurrences silently truncate or corrupt the rendered post.
@@ -66,6 +80,9 @@ func (c *Client) PublishDEV(ctx context.Context, bundle content.Bundle, apiKey s
 	if bundle.CanonicalURL != "" {
 		article["canonical_url"] = bundle.CanonicalURL
 	}
+	if bundle.Cover != nil && bundle.Cover.URL != "" {
+		article["main_image"] = bundle.Cover.URL
+	}
 	payload := map[string]any{"article": article}
 	request, err := newJSONRequest(ctx, http.MethodPost, "https://dev.to/api/articles", payload)
 	if err != nil {
@@ -91,30 +108,156 @@ func (c *Client) PublishLinkedIn(ctx context.Context, bundle content.Bundle, tok
 	if strings.Contains(bundle.LinkedIn, "{{CANONICAL_URL}}") {
 		return Result{}, errors.New("linkedin post still contains {{CANONICAL_URL}}; publish the article first or set canonical_url")
 	}
+	headers := map[string]string{"Authorization": "Bearer " + token, "Linkedin-Version": version, "X-Restli-Protocol-Version": "2.0.0"}
 	payload := map[string]any{
 		"author": authorURN, "commentary": escapeLittleText(bundle.LinkedIn), "visibility": "PUBLIC",
-		"distribution": map[string]any{"feedDistribution": "MAIN_FEED", "targetEntities": []any{}, "thirdPartyDistributionChannels": []any{}},
+		"distribution":   map[string]any{"feedDistribution": "MAIN_FEED", "targetEntities": []any{}, "thirdPartyDistributionChannels": []any{}},
 		"lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": false,
 	}
-	request, err := newJSONRequest(ctx, http.MethodPost, "https://api.linkedin.com/rest/posts", payload)
+
+	// Images are an enhancement: if they cannot be uploaded, or LinkedIn
+	// rejects the post that carries them, the text post still goes out.
+	media, warning := c.uploadLinkedInImages(ctx, bundle.LinkedInImages(), authorURN, headers)
+	if len(media) > 0 {
+		if len(media) == 1 {
+			payload["content"] = map[string]any{"media": media[0]}
+		} else {
+			payload["content"] = map[string]any{"multiImage": map[string]any{"images": media}}
+		}
+		id, err := c.createLinkedInPost(ctx, payload, headers)
+		if err == nil {
+			return Result{Platform: "linkedin", ID: id, URL: "https://www.linkedin.com/feed/update/" + id, Images: len(media), Warning: warning}, nil
+		}
+		warning = strings.TrimSpace(warning + " posted without images: " + err.Error())
+		delete(payload, "content")
+	}
+	id, err := c.createLinkedInPost(ctx, payload, headers)
 	if err != nil {
 		return Result{}, err
 	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Linkedin-Version", version)
-	request.Header.Set("X-Restli-Protocol-Version", "2.0.0")
+	return Result{Platform: "linkedin", ID: id, URL: "https://www.linkedin.com/feed/update/" + id, Warning: warning}, nil
+}
 
+func (c *Client) createLinkedInPost(ctx context.Context, payload map[string]any, headers map[string]string) (string, error) {
+	request, err := newJSONRequest(ctx, http.MethodPost, "https://api.linkedin.com/rest/posts", payload)
+	if err != nil {
+		return "", err
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusCreated {
 		raw, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return Result{}, fmt.Errorf("publish LinkedIn post: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(raw)))
+		return "", fmt.Errorf("publish LinkedIn post: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(raw)))
 	}
-	id := response.Header.Get("x-restli-id")
-	return Result{Platform: "linkedin", ID: id, URL: "https://www.linkedin.com/feed/update/" + id}, nil
+	return response.Header.Get("x-restli-id"), nil
+}
+
+// uploadLinkedInImages uploads each image through LinkedIn's Images API and
+// returns the media entries for the post. Any failure abandons images
+// entirely so a post never ships with a partial, confusing set.
+func (c *Client) uploadLinkedInImages(ctx context.Context, images []content.Visual, authorURN string, headers map[string]string) ([]map[string]any, string) {
+	if len(images) > maxLinkedInImages {
+		images = images[:maxLinkedInImages]
+	}
+	media := make([]map[string]any, 0, len(images))
+	for _, image := range images {
+		data, err := c.loadImage(ctx, image)
+		if err != nil {
+			return nil, fmt.Sprintf("image %q not attached: %v;", image.ID, err)
+		}
+		urn, err := c.uploadLinkedInImage(ctx, data, authorURN, headers)
+		if err != nil {
+			return nil, fmt.Sprintf("image %q not attached: %v;", image.ID, err)
+		}
+		entry := map[string]any{"id": urn}
+		if alt := []rune(strings.TrimSpace(image.Alt)); len(alt) > 0 {
+			if len(alt) > 300 {
+				alt = alt[:300]
+			}
+			entry["altText"] = string(alt)
+		}
+		media = append(media, entry)
+	}
+	return media, ""
+}
+
+func (c *Client) uploadLinkedInImage(ctx context.Context, data []byte, authorURN string, headers map[string]string) (string, error) {
+	request, err := newJSONRequest(ctx, http.MethodPost, "https://api.linkedin.com/rest/images?action=initializeUpload",
+		map[string]any{"initializeUploadRequest": map[string]any{"owner": authorURN}})
+	if err != nil {
+		return "", err
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	var initialized struct {
+		Value struct {
+			UploadURL string `json:"uploadUrl"`
+			Image     string `json:"image"`
+		} `json:"value"`
+	}
+	if err := c.do(request, &initialized); err != nil {
+		return "", fmt.Errorf("initialize LinkedIn image upload: %w", err)
+	}
+	if initialized.Value.UploadURL == "" || initialized.Value.Image == "" {
+		return "", errors.New("LinkedIn image upload response is missing uploadUrl or image")
+	}
+
+	upload, err := http.NewRequestWithContext(ctx, http.MethodPut, initialized.Value.UploadURL, bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	upload.Header.Set("Authorization", headers["Authorization"])
+	upload.Header.Set("Content-Type", "application/octet-stream")
+	response, err := c.httpClient.Do(upload)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(response.Body, 1024))
+		return "", fmt.Errorf("upload LinkedIn image: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return initialized.Value.Image, nil
+}
+
+// loadImage reads the image from the local checkout when available and
+// otherwise downloads it from its public URL.
+func (c *Client) loadImage(ctx context.Context, image content.Visual) ([]byte, error) {
+	if c.LocalRoot != "" && image.Path != "" && filepath.IsLocal(filepath.FromSlash(image.Path)) {
+		if data, err := os.ReadFile(filepath.Join(c.LocalRoot, filepath.FromSlash(image.Path))); err == nil {
+			return data, nil
+		}
+	}
+	if image.URL == "" {
+		return nil, errors.New("no local file or URL")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, image.URL, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download image: HTTP %d", response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxImageBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 || len(data) > maxImageBytes {
+		return nil, errors.New("image is empty or larger than 8 MB")
+	}
+	return data, nil
 }
 
 func newJSONRequest(ctx context.Context, method, url string, payload any) (*http.Request, error) {

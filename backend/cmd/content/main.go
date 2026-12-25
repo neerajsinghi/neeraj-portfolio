@@ -26,11 +26,13 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: content <generate|publish> [options]")
+		return errors.New("usage: content <generate|render|publish> [options]")
 	}
 	switch args[0] {
 	case "generate":
 		return generate(ctx, args[1:])
+	case "render":
+		return render(ctx, args[1:])
 	case "publish":
 		return publish(ctx, args[1:])
 	default:
@@ -66,12 +68,60 @@ func generate(ctx context.Context, args []string) error {
 	return writeJSON(*output, bundle)
 }
 
+// render draws the bundle's cover card and Mermaid diagrams into images-dir
+// and rewrites the bundle so its article and visuals point at the public URLs.
+func render(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("render", flag.ContinueOnError)
+	file := flags.String("file", "", "bundle JSON path")
+	repoRoot := flags.String("repo-root", "", "repository root (default: two directories above --file)")
+	imagesDir := flags.String("images-dir", "", "image output directory relative to the repository root, for example content/images/2026-03-24")
+	baseURL := flags.String("base-url", "", "public URL prefix that serves the repository root")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *file == "" || *imagesDir == "" || *baseURL == "" {
+		return errors.New("--file, --images-dir, and --base-url are required")
+	}
+	bundle, err := readBundle(*file)
+	if err != nil {
+		return err
+	}
+	bundle, warnings, err := content.RenderVisuals(ctx, bundle, content.RenderOptions{
+		RepoRoot: rootFor(*repoRoot, *file), ImagesDir: *imagesDir, BaseURL: *baseURL,
+	})
+	if err != nil {
+		return err
+	}
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, "content: warning:", warning)
+	}
+	return writeJSON(*file, bundle)
+}
+
+func readBundle(file string) (content.Bundle, error) {
+	var bundle content.Bundle
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return bundle, err
+	}
+	return bundle, json.Unmarshal(raw, &bundle)
+}
+
+// rootFor resolves the repository root; bundles live in content/drafts, so
+// the root is two directories above the bundle file unless overridden.
+func rootFor(repoRoot, file string) string {
+	if repoRoot != "" {
+		return repoRoot
+	}
+	return filepath.Dir(filepath.Dir(filepath.Dir(file)))
+}
 
 func publish(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("publish", flag.ContinueOnError)
 	file := flags.String("file", "", "approved bundle JSON path")
 	platforms := flags.String("platforms", "devto", "comma-separated: devto,linkedin")
 	approve := flags.Bool("approve", false, "confirm public publishing; without this flag DEV receives a draft and LinkedIn is skipped")
+	repoRoot := flags.String("repo-root", "", "repository root holding the bundle's images (default: two directories above --file)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -79,12 +129,8 @@ func publish(ctx context.Context, args []string) error {
 		return errors.New("--file is required")
 	}
 
-	var bundle content.Bundle
-	raw, err := os.ReadFile(*file)
+	bundle, err := readBundle(*file)
 	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(raw, &bundle); err != nil {
 		return err
 	}
 	// Matches the server's auto-derivation so drafts don't need canonical_url set manually.
@@ -96,6 +142,7 @@ func publish(ctx context.Context, args []string) error {
 	}
 
 	client := publisher.NewClient(&http.Client{Timeout: 30 * time.Second})
+	client.LocalRoot = rootFor(*repoRoot, *file)
 	results := make([]publisher.Result, 0)
 	for _, platform := range strings.Split(*platforms, ",") {
 		switch strings.TrimSpace(platform) {
