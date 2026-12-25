@@ -1,0 +1,54 @@
+{
+  "skills": {
+    "atlassian-admin": {
+      "commit": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "computedHash": "613bf6ff46cfb23ac3b77850c9de57e760b99e294b611fa8541746f66a8bf208",
+      "skillPath": "project-management/skills/atlassian-admin/SKILL.md",
+      "source": "alirezarezvani/claude-skills",
+      "sourceType": "github"
+    },
+    "atlassian-templates": {
+      "commit": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "computedHash": "bb9155e4da2005c48ecbee4c9daac803cdcdec76c419f0e8623598057d716e22",
+      "skillPath": "project-management/skills/atlassian-templates/SKILL.md",
+      "source": "alirezarezvani/claude-skills",
+      "sourceType": "github"
+    },
+    "confluence-expert": {
+      "commit": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "computedHash": "563740a230918d4d7047aa984672cb8e01b1cf73f7f0158af678d6fe885c6303",
+      "skillPath": "project-management/skills/confluence-expert/SKILL.md",
+      "source": "alirezarezvani/claude-skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "jira-expert": {
+      "commit": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "computedHash": "f195bae022042a76cceb374ff4ce9b2a97bd74629c3505162eed58adf133dd73",
+      "skillPath": "project-management/skills/jira-expert/SKILL.md",
+      "source": "alirezarezvani/claude-skills",
+      "sourceType": "github"
+    },
+    "scrum-master": {
+      "commit": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "computedHash": "e597a923d4f4d6bac4032a11e041aa582e579ead9e04ccc6a7774b458f7b0660",
+      "skillPath": "project-management/skills/scrum-master/SKILL.md",
+      "source": "alirezarezvani/claude-skills",
+      "sourceType": "github"
+    },
+    "senior-pm": {
+      "commit": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "computedHash": "93f7241f8784a42efbadb104a9934020c08bb9cd6feaf79b54533e24c9163072",
+      "skillPath": "project-management/skills/senior-pm/SKILL.md",
+      "source": "alirezarezvani/claude-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

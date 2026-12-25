@@ -12,7 +12,7 @@ metadata:
 1. Pick one narrow, advanced problem for senior backend and Go engineers from the editorial pillars below.
 2. Check existing drafts before selecting a topic. Avoid repeating the same thesis within 90 days.
 3. Research claims that may have changed. Prefer official documentation and primary sources.
-4. Generate a canonical bundle with `go run ./cmd/content generate` from `backend`.
+4. Generate a canonical bundle with `go run ./cmd/content generate` from `backend`, then run `go run ./cmd/content render` to draw its cover card and Mermaid diagrams.
 5. Review the JSON bundle against the quality gate below. Edit the bundle directly when corrections are needed.
 6. Present the draft and adaptations for approval.
 7. Publish only after explicit approval. Use `--approve` for public writes.
@@ -56,6 +56,7 @@ Rotate across these areas while selecting a different thesis within each pillar:
 - Code is coherent and does not expose credentials or unsafe defaults.
 - The conclusion adds a decision framework or next action instead of repeating the introduction.
 - The description is useful in search results; tags are relevant and no more than four.
+- Each diagram shows something the prose depends on (a flow, architecture, or state machine), is laid out top-to-bottom, and has accurate alt text.
 - LinkedIn copy is useful without requiring the click and stays below 2,500 characters.
 - Social copy stays below 280 characters.
 - The article URL is canonical on syndication targets that support canonical metadata.

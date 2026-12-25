@@ -57,3 +57,88 @@ func TestPublishLinkedInEscapesReservedCharacters(t *testing.T) {
 		t.Fatalf("commentary escaping mismatch: got %q, want %q", sentPayload.Commentary, want)
 	}
 }
+
+func linkedInImageBundle() content.Bundle {
+	return content.Bundle{
+		LinkedIn: "post",
+		Cover:    &content.Visual{ID: "cover", Alt: "Cover", URL: "https://images.example/cover.png"},
+		Diagrams: []content.Visual{{ID: "flow", Alt: "Flow", URL: "https://images.example/flow.png"}},
+	}
+}
+
+func TestPublishLinkedInUploadsImagesAndAttachesThem(t *testing.T) {
+	var postBody string
+	uploads := 0
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		respond := func(status int, body string) (*http.Response, error) {
+			header := make(http.Header)
+			header.Set("x-restli-id", "urn:li:share:9")
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: header}, nil
+		}
+		switch {
+		case request.URL.Host == "images.example":
+			return respond(http.StatusOK, "png-bytes")
+		case strings.HasPrefix(request.URL.Path, "/rest/images"):
+			return respond(http.StatusOK, `{"value":{"uploadUrl":"https://upload.example/put","image":"urn:li:image:1"}}`)
+		case request.URL.Host == "upload.example":
+			uploads++
+			if request.Method != http.MethodPut || request.Header.Get("Authorization") != "Bearer token" {
+				t.Fatalf("unexpected upload request: %s %v", request.Method, request.Header)
+			}
+			return respond(http.StatusCreated, "")
+		default:
+			body, _ := io.ReadAll(request.Body)
+			postBody = string(body)
+			return respond(http.StatusCreated, `{}`)
+		}
+	})})
+
+	result, err := client.PublishLinkedIn(context.Background(), linkedInImageBundle(), "token", "urn:li:person:1", "202607")
+	if err != nil {
+		t.Fatalf("PublishLinkedIn() error = %v", err)
+	}
+	if uploads != 2 || result.Images != 2 || result.Warning != "" {
+		t.Fatalf("uploads = %d, result = %#v", uploads, result)
+	}
+	if !strings.Contains(postBody, `"multiImage"`) || !strings.Contains(postBody, `"altText":"Cover"`) {
+		t.Fatalf("post body missing images: %s", postBody)
+	}
+}
+
+func TestPublishLinkedInFallsBackToTextWhenImagesFail(t *testing.T) {
+	posts := 0
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		header := make(http.Header)
+		header.Set("x-restli-id", "urn:li:share:9")
+		if request.URL.Host == "images.example" {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: header}, nil
+		}
+		posts++
+		body, _ := io.ReadAll(request.Body)
+		if strings.Contains(string(body), `"content"`) {
+			t.Fatalf("text fallback still carried media: %s", body)
+		}
+		return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{}`)), Header: header}, nil
+	})})
+
+	result, err := client.PublishLinkedIn(context.Background(), linkedInImageBundle(), "token", "urn:li:person:1", "202607")
+	if err != nil {
+		t.Fatalf("PublishLinkedIn() error = %v", err)
+	}
+	if posts != 1 || result.Images != 0 || result.Warning == "" {
+		t.Fatalf("posts = %d, result = %#v", posts, result)
+	}
+}
+
+func TestPublishDEVSendsCoverAsMainImage(t *testing.T) {
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(request.Body)
+		if !strings.Contains(string(body), `"main_image":"https://images.example/cover.png"`) {
+			t.Fatalf("request body missing main_image: %s", body)
+		}
+		return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"id":42,"url":"https://dev.to/example"}`)), Header: make(http.Header)}, nil
+	})})
+	if _, err := client.PublishDEV(context.Background(), linkedInImageBundle(), "key", false); err != nil {
+		t.Fatalf("PublishDEV() error = %v", err)
+	}
+}
