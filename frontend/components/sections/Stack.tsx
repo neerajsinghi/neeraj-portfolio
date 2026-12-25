@@ -2,25 +2,24 @@ import { STACK } from "../../lib/profile";
 
 export default function Stack() {
   return (
-    <section className="wrap" id="stack">
+    <section className="wrap sec" id="stack">
       <div className="sec-head">
-        <span className="sec-no">02</span>
         <h2>The stack</h2>
       </div>
-      <div className="stack">
+      <dl className="stack">
         {STACK.map((g) => (
           <div className="grp" key={g.title}>
-            <h3>{g.title}</h3>
-            <div className="tags">
+            <dt>{g.title}</dt>
+            <dd className="tags">
               {g.tags.map((t) => (
                 <span className="tag" key={t}>
                   {t}
                 </span>
               ))}
-            </div>
+            </dd>
           </div>
         ))}
-      </div>
+      </dl>
     </section>
   );
 }

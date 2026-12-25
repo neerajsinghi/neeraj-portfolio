@@ -25,16 +25,16 @@ export default function GithubStrip() {
   return (
     <>
       <div className="gh-head">
-        <span className="eyebrow">Live from GitHub</span>
+        <h3>Recent public repositories</h3>
         <span className="live">
           {repos === null ? (
-            <>fetching…</>
+            <>Loading from GitHub…</>
           ) : repos.length ? (
             <>
-              <span className="gh-dot" /> {repos.length} public repos · @{user}
+              {repos.length} public repos, @{user}
             </>
           ) : (
-            <span className="gh-note">@{user} — no public repos to show (or rate-limited).</span>
+            <span className="gh-note">GitHub did not return any repositories for @{user}. Try again in a few minutes.</span>
           )}
         </span>
       </div>
@@ -42,8 +42,8 @@ export default function GithubStrip() {
         <div className="gh-grid">
           {repos.slice(0, 6).map((r) => (
             <a key={r.name} className="repo" href={r.html_url} target="_blank" rel="noopener noreferrer">
-              <div className="rn">▸ {r.name}</div>
-              <div className="rd">{r.description || "—"}</div>
+              <div className="rn">{r.name}</div>
+              <div className="rd">{r.description || "No description"}</div>
               <div className="rm">
                 {r.language && <span className="lang">{r.language}</span>}
                 <span>★ {r.stargazers_count}</span>

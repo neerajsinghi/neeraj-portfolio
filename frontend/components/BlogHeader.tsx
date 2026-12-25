@@ -5,7 +5,7 @@ export default function BlogHeader() {
         <header>
             <div className="wrap nav">
                 <Link className="brand" href="/">
-                    <span className="blink">▸</span> <b>neeraj</b>singhi<span className="blink">_</span>
+                    Neeraj Singhi
                 </Link>
                 <nav className="nav-links blog-nav" aria-label="Blog navigation">
                     <Link href="/">Portfolio</Link>
