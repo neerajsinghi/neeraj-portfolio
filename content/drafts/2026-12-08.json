@@ -1,0 +1,16 @@
+{
+  "title": "Scope Expansion for Senior Backend Engineers",
+  "slug": "scope-expansion-senior-backend-engineers",
+  "description": "How senior Go and backend engineers can intentionally grow their scope beyond the codebase without waiting for permission.",
+  "tags": [
+    "career growth",
+    "backend engineering",
+    "Go",
+    "engineering leadership"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "Nobody hands you expanded scope. You have to start operating at the next level before anyone gives you the title.\n\nOne of the quietest traps for strong mid-level backend engineers is assuming that scope will come with promotion. It rarely works that way. Scope comes first. Recognition follows — if you're lucky, quickly.\n\nWhat scope expansion actually looks like in practice:\n\n— You stop asking which approach to use and start proposing one, explaining the tradeoffs, and moving unless someone objects.\n— You start caring about why something is being built, not just how. You push back on requirements that will create operational pain 6 months later.\n— You take ownership of decisions that live across service boundaries, not just your own service.\n— You make it easier for the engineers around you to do good work — through clearer interfaces, honest documentation, and direct feedback.\n\nFor engineers working in Go specifically, the transition often surfaces in how you treat concurrency and service contracts. Mid-level: you implement what's asked. Senior: you question whether the design is safe under production load before writing a line of code.\n\nThe technical part is mostly learnable. The harder part is developing judgment about when to push, when to defer, and when to just ship something imperfect and revisit it later. That judgment doesn't come from reading — it comes from being in the room for enough decisions, good and bad, and paying attention to the outcomes.\n\nIf you're a mid-level backend or Go engineer trying to grow right now: stop waiting for a formal project to prove yourself. Find the ambiguous problem your team keeps avoiding and do the work to make it less ambiguous. That's the job.\n\nWhat shifted the most for you when you moved from mid to senior — was it technical depth, scope, or something else entirely?",
+  "social_post": "Nobody hands you expanded scope. You have to start operating at the next level before anyone gives you the title. For backend engineers: find the ambiguous problem your team avoids and make it less ambiguous. That's the job.",
+  "created_at": "2026-12-08T02:34:30Z",
+  "type": "linkedin"
+}
