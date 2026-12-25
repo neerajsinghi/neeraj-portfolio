@@ -53,6 +53,7 @@ jobs:
             exit 1
           fi
 
+          published_any=false
           for file in "${files[@]}"; do
             if [[ "$file" != content/drafts/*.json || ! -f "$file" ]]; then
               echo "Invalid content bundle path: $file" >&2
@@ -93,4 +94,14 @@ jobs:
             fi
             echo "Published $file on the site - triggering Content - Publish Approved"
             gh workflow run content-publish.yml --ref main -f "file=$file" -f platforms=devto,linkedin -f approve=true
+            published_any=true
           done
+
+          # A newly published article gets a full site rebuild and deploy, so
+          # every statically built page (blog index, sitemap, feeds, OG
+          # images) includes it instead of relying on revalidation alone.
+          # Once per run, however many bundles were published.
+          if [[ "$published_any" == "true" ]]; then
+            echo "Triggering Frontend - Build & Deploy"
+            gh workflow run frontend.yml --ref main
+          fi

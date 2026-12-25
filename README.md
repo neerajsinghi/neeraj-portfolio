@@ -228,6 +228,7 @@ Add these under **Settings → Secrets and variables → Actions**:
 | `GEMINI_API_KEY`       | Secret   | Your Gemini key                                     |
 | `ALLOWED_ORIGIN`       | Secret   | Your Amplify frontend URL                           |
 | `PROFILE_GITHUB_TOKEN` | Secret   | Optional read-only PAT, stored as SSM `github-token` |
+| `FRONTEND_DEPLOY_TOKEN` | Secret  | Optional fine-grained PAT (this repo only, Actions: read and write). Lets the backend rerun `frontend.yml` when a post is published from the admin console or the scheduled publisher |
 | `AWS_REGION`           | Variable | e.g. `ap-south-1`                                   |
 
 ### Environment matrix
@@ -276,7 +277,7 @@ Terraform variables (`terraform.tfvars`):
 | Workflow                | Trigger                        | Jobs                                              |
 | ----------------------- | ------------------------------ | ------------------------------------------------- |
 | `backend.yml`           | Push to `main` → `backend/**`  | Build+vet → build lambda zip → lambda deploy      |
-| `frontend.yml`          | Push to `main` → `frontend/**` | Type-check+build → Amplify deploy                 |
+| `frontend.yml`          | Push to `main` → `frontend/**`, or any blog publish (`content-import.yml`, or the backend via `FRONTEND_DEPLOY_TOKEN`) | Type-check+build → Amplify deploy                 |
 | `admin.yml`             | Push to `main` → `admin/**`    | Type-check+build → admin Amplify deploy           |
 | `bootstrap-secrets.yml` | Manual (`workflow_dispatch`)   | GitHub secrets → SSM Parameter Store              |
 | `content-draft.yml`     | Daily at 07:00 IST or manual   | Generate a bundle with images and open a draft PR |
