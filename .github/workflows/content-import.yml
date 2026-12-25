@@ -11,6 +11,11 @@ on:
         description: "Bundle path, for example content/drafts/2026-08-08.json"
         required: true
         type: string
+      publish:
+        description: "Blog bundles: publish on the site, DEV, and LinkedIn now instead of importing as a draft"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   import:
@@ -28,6 +33,7 @@ jobs:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
           CONTENT_IMPORT_TOKEN: ${{ secrets.CONTENT_IMPORT_TOKEN }}
           REQUESTED_FILE: ${{ inputs.file }}
+          PUBLISH: ${{ inputs.publish }}
           BEFORE_SHA: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -63,9 +69,28 @@ jobs:
               echo "Skipping unknown bundle type: $file (type=$bundle_type)"
               continue
             fi
-            curl --fail-with-body --retry 3 --retry-all-errors \
+            endpoint="${API_BASE_URL%/}/api/v1/internal/content/import"
+            if [[ "$PUBLISH" != "true" ]]; then
+              curl --fail-with-body --retry 3 --retry-all-errors \
+                --header "Authorization: Bearer $CONTENT_IMPORT_TOKEN" \
+                --header "Content-Type: application/json" \
+                --data-binary "@$file" \
+                "$endpoint"
+              continue
+            fi
+
+            # Timed release: the article must be live on the site before DEV
+            # and LinkedIn link to it, so only continue on a confirmed publish.
+            response="$(curl --fail-with-body --retry 3 --retry-all-errors \
               --header "Authorization: Bearer $CONTENT_IMPORT_TOKEN" \
               --header "Content-Type: application/json" \
               --data-binary "@$file" \
-              "${API_BASE_URL%/}/api/v1/internal/content/import"
+              "$endpoint?publish=true")"
+            status="$(jq -r '.post.status // ""' <<<"$response")"
+            if [[ "$status" != "published" ]]; then
+              echo "::error::$file was not published on the site (imported=$(jq -r '.imported' <<<"$response"), status='${status:-none}'). It may already exist as a draft; publish it from the admin console, then run Content - Publish Approved."
+              exit 1
+            fi
+            echo "Published $file on the site - triggering Content - Publish Approved"
+            gh workflow run content-publish.yml --ref main -f "file=$file" -f platforms=devto,linkedin -f approve=true
           done

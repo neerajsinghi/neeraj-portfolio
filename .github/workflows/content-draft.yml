@@ -2,7 +2,9 @@ name: Content - Daily Draft
 
 on:
   schedule:
-    - cron: "30 2 * * *"
+    # 07:00 IST. Runs well ahead of Content - Timed Release (10:00 IST) so the
+    # day's draft is open and ready to go out in that slot.
+    - cron: "30 1 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -33,6 +35,18 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Mermaid renderer
+        run: |
+          set -euo pipefail
+          npm install --global @mermaid-js/mermaid-cli@12.2.0
+          # GitHub-hosted runners cannot start Chromium's sandbox.
+          echo '{"args":["--no-sandbox","--disable-setuid-sandbox"]}' > "$RUNNER_TEMP/puppeteer.json"
+          echo "MERMAID_PUPPETEER_CONFIG=$RUNNER_TEMP/puppeteer.json" >> "$GITHUB_ENV"
 
       - name: Generate article bundle
         id: draft
@@ -106,6 +120,12 @@ jobs:
             echo "Anthropic request failed on attempt $attempt; retrying in ${delay}s."
             sleep "$delay"
           done
+
+          # Draw the cover card and render the Mermaid diagrams. Images are
+          # committed with the draft and served from main once it is merged.
+          go run ./cmd/content render --file "../$output" \
+            --images-dir "content/images/$day" \
+            --base-url "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main"
           echo "day=$day" >> "$GITHUB_OUTPUT"
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           echo "output=$output" >> "$GITHUB_OUTPUT"
@@ -122,12 +142,13 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add "$OUTPUT"
+          git add "$OUTPUT" "content/images/$DAY"
           git commit -m "content: add daily $KIND draft for $DAY"
           git push --set-upstream origin "$branch"
+          release="Content - Timed Release merges the oldest open draft once a day at the best posting slot; add the \`hold\` label to keep this one back, or edit the bundle on this branch before then. Images are under content/images/$DAY."
           if [ "$KIND" = "linkedin" ]; then
-            body="LinkedIn-only bundle generated for editorial review. It has no article and must never be published to DEV. Merging this PR approves it: Content - Import Approved Draft will trigger Content - Publish LinkedIn automatically, publishing to LinkedIn right away."
+            body="LinkedIn-only bundle with its image card. It has no article and is never published to DEV. Merging this PR approves it and posts it to LinkedIn right away. $release"
           else
-            body="Daily article bundle generated for editorial review. Merging does not publish it. Use the Content - Publish Approved workflow after approval."
+            body="Daily article bundle with cover and diagrams. A manual merge only imports it as an admin draft; the timed release also publishes it on the site, DEV, and LinkedIn. $release"
           fi
           gh pr create --title "Content draft ($KIND): $DAY" --body "$body" --base main --head "$branch"

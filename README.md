@@ -279,8 +279,10 @@ Terraform variables (`terraform.tfvars`):
 | `frontend.yml`          | Push to `main` → `frontend/**` | Type-check+build → Amplify deploy                 |
 | `admin.yml`             | Push to `main` → `admin/**`    | Type-check+build → admin Amplify deploy           |
 | `bootstrap-secrets.yml` | Manual (`workflow_dispatch`)   | GitHub secrets → SSM Parameter Store              |
-| `content-draft.yml`     | Daily at 08:00 IST or manual   | Generate an article bundle and open a review PR   |
-| `content-publish.yml`   | Manual approval only           | Publish an approved bundle to DEV and/or LinkedIn |
+| `content-draft.yml`     | Daily at 07:00 IST or manual   | Generate a bundle with images and open a draft PR |
+| `content-release.yml`   | Daily at ~10:00 IST or manual  | Merge the oldest open draft PR and publish it     |
+| `content-import.yml`    | Draft merged, or dispatched    | Import a blog to the site / post a LinkedIn bundle |
+| `content-publish.yml`   | Dispatched with approval       | Publish an approved bundle to DEV and/or LinkedIn |
 
 In `budget` mode, backend deploy targets Lambda and frontend deploy targets Amplify.
 
@@ -290,7 +292,15 @@ Use an Atlas M0 free cluster for the blog collections and store its SRV connecti
 
 ## Daily content publishing
 
-The content workflow is approval-first. The daily action generates a canonical article bundle under `content/drafts/` and opens a pull request; it does not publish. After review and merge, run **Content - Publish Approved** with the bundle path and approval checkbox.
+The pipeline runs on its own, one post per day:
+
+1. **Content - Daily Draft** (07:00 IST) generates a bundle under `content/drafts/`, alternating blog and LinkedIn-only days, renders its images into `content/images/<date>/`, and opens a draft PR.
+2. **Content - Timed Release** (~10:00 IST) merges the oldest open draft PR and starts publishing. Weekday mid-morning in the audience's timezone is the most consistent high-reach LinkedIn window; change the cron in `content-release.yml` to move the slot. Oldest-first means a backlog drains one post per day, after which each morning's draft goes out the same day.
+3. A LinkedIn-only bundle is posted to LinkedIn. A blog bundle is published on the site first, then to DEV and LinkedIn with the site URL as canonical.
+
+To stay in control: label a draft PR `hold` to keep it out of the queue, edit the bundle on its branch before the slot, set the repository variable `CONTENT_AUTO_RELEASE=false` to pause releases, or run **Content - Timed Release** manually with a PR number. Merging a blog PR by hand still only imports it as an admin draft. The release never merges a PR that touches anything besides one bundle and its images.
+
+Every bundle gets a 1200x630 cover card drawn by the CLI, and the model may add Mermaid diagrams (up to two per article, one per LinkedIn post) that `content render` turns into PNGs with [mermaid-cli](https://github.com/mermaid-js/mermaid-cli). Articles embed the diagrams inline, DEV uses the cover as its main image, and LinkedIn posts attach the cover plus diagrams. A diagram that fails to render is dropped, and a LinkedIn image upload that fails falls back to a text post with a warning in the publish output. Images are served from `raw.githubusercontent.com` on `main`, so they resolve once the draft is merged.
 
 Generate or preview locally from `backend`:
 
@@ -298,6 +308,12 @@ Generate or preview locally from `backend`:
 go run ./cmd/content generate \
   --topic "Idempotency patterns for Go services" \
   --output ../content/drafts/idempotency-patterns.json
+
+# Draws the cover and diagrams (needs `mmdc`: npm i -g @mermaid-js/mermaid-cli).
+go run ./cmd/content render \
+  --file ../content/drafts/idempotency-patterns.json \
+  --images-dir content/images/idempotency-patterns \
+  --base-url https://raw.githubusercontent.com/neerajsinghi/neeraj-portfolio/main
 
 # Creates a private DEV draft; LinkedIn is skipped without --approve.
 go run ./cmd/content publish \
