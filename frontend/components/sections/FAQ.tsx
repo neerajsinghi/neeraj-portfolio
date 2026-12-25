@@ -2,9 +2,8 @@ import { FAQ as ITEMS } from "../../lib/profile";
 
 export default function FAQ() {
   return (
-    <section className="wrap" id="faq">
+    <section className="wrap sec" id="faq">
       <div className="sec-head">
-        <span className="sec-no">05</span>
         <h2>Quick answers</h2>
       </div>
       <div className="faq">

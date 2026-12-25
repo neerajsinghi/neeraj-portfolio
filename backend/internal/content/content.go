@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,6 +26,93 @@ type Bundle struct {
 	// Type distinguishes a full blog bundle ("blog", the default) from a
 	// "linkedin" bundle that has no article and must never be published to DEV.
 	Type string `json:"type,omitempty"`
+	// ImageHeadline is the short line drawn on a LinkedIn-only bundle's cover card.
+	ImageHeadline string `json:"image_headline,omitempty"`
+	// Cover is the generated title card. Diagrams start as Mermaid source from
+	// the model; `content render` turns both into PNG files with public URLs.
+	Cover    *Visual  `json:"cover,omitempty"`
+	Diagrams []Visual `json:"diagrams,omitempty"`
+}
+
+// Visual is one image attached to a bundle. Path is repository-relative and
+// URL is where the same file is publicly reachable once the bundle is merged.
+type Visual struct {
+	ID      string `json:"id"`
+	Alt     string `json:"alt"`
+	Mermaid string `json:"mermaid,omitempty"`
+	Path    string `json:"path,omitempty"`
+	URL     string `json:"url,omitempty"`
+}
+
+const (
+	maxBlogDiagrams     = 2
+	maxLinkedInDiagrams = 1
+	maxMermaidLength    = 4000
+)
+
+var (
+	visualIDPattern    = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	blankRuns          = regexp.MustCompile(`\n{3,}`)
+	diagramPlaceholder = regexp.MustCompile(`[ \t]*\{\{DIAGRAM:([^}]*)\}\}[ \t]*`)
+)
+
+// LinkedInImages lists the rendered images to attach to the LinkedIn post:
+// the cover card first, then any diagrams.
+func (bundle Bundle) LinkedInImages() []Visual {
+	images := make([]Visual, 0, 1+len(bundle.Diagrams))
+	if bundle.Cover != nil && bundle.Cover.Rendered() {
+		images = append(images, *bundle.Cover)
+	}
+	for _, diagram := range bundle.Diagrams {
+		if diagram.Rendered() {
+			images = append(images, diagram)
+		}
+	}
+	return images
+}
+
+// Rendered reports whether the visual has been turned into an image file.
+func (visual Visual) Rendered() bool {
+	return visual.Path != "" || visual.URL != ""
+}
+
+// DiagramPlaceholder is the token the model leaves in the article where a
+// diagram belongs; rendering swaps it for a Markdown image.
+func DiagramPlaceholder(id string) string {
+	return "{{DIAGRAM:" + id + "}}"
+}
+
+// StripDiagramPlaceholders removes placeholders that have no matching diagram
+// so an unrendered token never reaches a published article.
+func StripDiagramPlaceholders(article string, keep map[string]bool) string {
+	stripped := diagramPlaceholder.ReplaceAllStringFunc(article, func(match string) string {
+		id := strings.TrimSpace(diagramPlaceholder.FindStringSubmatch(match)[1])
+		if keep[id] {
+			return match
+		}
+		return ""
+	})
+	return blankRuns.ReplaceAllString(stripped, "\n\n")
+}
+
+// cleanDiagrams keeps well-formed diagrams only. A bad diagram is dropped
+// rather than failing the whole bundle: the prose is the deliverable.
+func cleanDiagrams(diagrams []Visual, limit int) []Visual {
+	cleaned := make([]Visual, 0, len(diagrams))
+	seen := make(map[string]bool, len(diagrams))
+	for _, diagram := range diagrams {
+		id := strings.TrimSpace(strings.ToLower(diagram.ID))
+		source := strings.TrimSpace(diagram.Mermaid)
+		if len(cleaned) == limit || !visualIDPattern.MatchString(id) || id == "cover" || seen[id] || source == "" || len(source) > maxMermaidLength {
+			continue
+		}
+		seen[id] = true
+		cleaned = append(cleaned, Visual{ID: id, Alt: strings.TrimSpace(diagram.Alt), Mermaid: source})
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	return cleaned
 }
 
 type Generator struct {
@@ -53,15 +141,17 @@ Editorial requirements:
 - Cover AI only when the main problem is backend architecture, retrieval, tool execution, data flow, reliability, evaluation, security, or cost control.
 - Avoid frontend tutorials, beginner syntax walkthroughs, career advice, vague trend summaries, and listicles about tools.
 - Include at least one concrete architecture, request flow, algorithm, or coherent Go example and end with a practical decision framework.
+- Include 1 or 2 diagrams that carry real information: an architecture, request flow, state machine, or sequence the prose depends on. Write each as Mermaid source in "diagrams" and put its placeholder {{DIAGRAM:<id>}} alone on its own line in article_markdown where the diagram belongs, after the paragraph that introduces it.
+- Mermaid rules: use only flowchart TD, sequenceDiagram, or stateDiagram-v2 (top-to-bottom, never a wide left-to-right strip); at most 12 nodes; short labels; wrap any label containing punctuation in double quotes; no HTML, styling, click handlers, or comments.
 
 Return only one JSON object matching this shape:
-{"title":"...","slug":"lowercase-hyphenated","description":"120-160 characters","tags":["up-to-4"],"article_markdown":"1200-1800 word markdown article","linkedin_post":"professional post under 2500 characters with the article URL placeholder {{CANONICAL_URL}}","social_post":"post under 280 characters with {{CANONICAL_URL}}"}
+{"title":"...","slug":"lowercase-hyphenated","description":"120-160 characters","tags":["up-to-4"],"article_markdown":"1200-1800 word markdown article","linkedin_post":"professional post under 2500 characters with the article URL placeholder {{CANONICAL_URL}}","social_post":"post under 280 characters with {{CANONICAL_URL}}","diagrams":[{"id":"lowercase-hyphenated","alt":"one sentence describing what the diagram shows","mermaid":"mermaid source"}]}
 Use concrete examples and practical tradeoffs. Do not invent personal experiences, employers, benchmarks, quotations, or sources. Do not wrap the JSON in Markdown.`, topic, audience)
 
 	response, err := g.provider.Complete(ctx, llm.Request{
 		System:    "You are Neeraj Singhi's senior backend technical editor. Write precise, production-oriented engineering prose without hype, filler, beginner-level padding, or fabricated claims.",
 		Messages:  []llm.Message{{Role: "user", Content: prompt}},
-		MaxTokens: 6000,
+		MaxTokens: 8000,
 	})
 	if err != nil {
 		return Bundle{}, err
@@ -99,15 +189,17 @@ Requirements:
 - Write a single professional LinkedIn post, under 2500 characters, with a strong hook line, 2-4 short paragraphs or a brief list, and a closing thought or question that invites engagement.
 - Topics: career growth, engineering leadership, industry commentary, hiring/interviewing, team practices, or personal engineering philosophy. Avoid technical tutorials or code samples.
 - Do not fabricate quotations, statistics, employers, or events.
+- image_headline is the single line printed on the post's image card: the post's sharpest claim in under 90 characters, no hashtags or emoji.
+- Add one diagram only if the post contains a real framework, decision path, or progression that reads better as a picture; otherwise return an empty "diagrams" array. Mermaid rules: flowchart TD only (top-to-bottom); at most 8 nodes; short labels; wrap any label containing punctuation in double quotes; no HTML, styling, or comments.
 
 Return only one JSON object matching this shape:
-{"title":"short internal label","slug":"lowercase-hyphenated","description":"one-line summary for internal review","tags":["up-to-4"],"linkedin_post":"the post, under 2500 characters","social_post":"a shorter under-280-character variant of the same post"}
+{"title":"short internal label","slug":"lowercase-hyphenated","description":"one-line summary for internal review","tags":["up-to-4"],"linkedin_post":"the post, under 2500 characters","social_post":"a shorter under-280-character variant of the same post","image_headline":"under 90 characters","diagrams":[{"id":"lowercase-hyphenated","alt":"one sentence describing what the diagram shows","mermaid":"mermaid source"}]}
 Do not wrap the JSON in Markdown.`, topic, audience)
 
 	response, err := g.provider.Complete(ctx, llm.Request{
 		System:    "You are Neeraj Singhi's personal LinkedIn ghostwriter. Write in a direct, credible, non-hype professional voice without fabricated claims.",
 		Messages:  []llm.Message{{Role: "user", Content: prompt}},
-		MaxTokens: 2000,
+		MaxTokens: 3000,
 	})
 	if err != nil {
 		return Bundle{}, err
@@ -151,6 +243,21 @@ func ParseBundle(raw string) (Bundle, error) {
 		return Bundle{}, errors.New("generated bundle must contain 1 to 4 tags")
 	}
 	bundle.Type = "blog"
+	bundle.Cover, bundle.ImageHeadline = nil, ""
+	// A diagram only counts if the article actually places it.
+	placed := make([]Visual, 0, len(bundle.Diagrams))
+	keep := make(map[string]bool, len(bundle.Diagrams))
+	for _, diagram := range cleanDiagrams(bundle.Diagrams, maxBlogDiagrams) {
+		if strings.Contains(bundle.Article, DiagramPlaceholder(diagram.ID)) {
+			placed = append(placed, diagram)
+			keep[diagram.ID] = true
+		}
+	}
+	bundle.Diagrams = nil
+	if len(placed) > 0 {
+		bundle.Diagrams = placed
+	}
+	bundle.Article = strings.TrimSpace(StripDiagramPlaceholders(bundle.Article, keep))
 	return bundle, nil
 }
 
@@ -168,6 +275,12 @@ func ParseLinkedInBundle(raw string) (Bundle, error) {
 		return Bundle{}, errors.New("generated bundle must contain 1 to 4 tags")
 	}
 	bundle.Type = "linkedin"
+	bundle.Cover = nil
+	bundle.ImageHeadline = strings.TrimSpace(bundle.ImageHeadline)
+	if utf8.RuneCountInString(bundle.ImageHeadline) > 120 {
+		bundle.ImageHeadline = ""
+	}
+	bundle.Diagrams = cleanDiagrams(bundle.Diagrams, maxLinkedInDiagrams)
 	return bundle, nil
 }
 
