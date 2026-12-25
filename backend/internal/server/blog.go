@@ -114,6 +114,9 @@ func adminCreateHandler(store blog.Store, authenticator auth.Authenticator) http
 			return
 		}
 		notifyFrontendRevalidate()
+		if justPublished(post) {
+			notifyFrontendDeploy()
+		}
 		writeJSON(writer, http.StatusCreated, post)
 	}
 }
@@ -143,6 +146,13 @@ func contentImportHandler(store blog.Store, importToken string) http.HandlerFunc
 			Subject: "github-content-import", Email: "github-actions@neerajsinghi.com",
 			Roles: map[blog.Role]bool{blog.RoleEditor: true},
 		}
+		// ?publish=true is the scheduled-release path: the post goes live on
+		// the site immediately so external platforms can link to it.
+		publish := request.URL.Query().Get("publish") == "true"
+		if publish {
+			input.Status = blog.StatusPublished
+			principal.Roles[blog.RoleAdmin] = true
+		}
 		ctx, cancel := context.WithTimeout(request.Context(), 5*time.Second)
 		defer cancel()
 		post, err := store.Create(ctx, input, principal)
@@ -152,6 +162,9 @@ func contentImportHandler(store blog.Store, importToken string) http.HandlerFunc
 		}
 		if writeBlogError(writer, err) {
 			return
+		}
+		if publish {
+			notifyFrontendRevalidate()
 		}
 		writeJSON(writer, http.StatusCreated, map[string]any{"imported": true, "post": post})
 	}
@@ -202,6 +215,7 @@ func scheduledPublishHandler(store blog.Store, client externalPublisher, token s
 
 		if len(due) > 0 {
 			notifyFrontendRevalidate()
+			notifyFrontendDeploy()
 		}
 		writeJSON(writer, http.StatusOK, map[string]any{"published": len(due), "slugs": slugs, "results": results})
 	}
@@ -318,6 +332,9 @@ func adminUpdateHandler(store blog.Store, authenticator auth.Authenticator) http
 			return
 		}
 		notifyFrontendRevalidate()
+		if justPublished(post) {
+			notifyFrontendDeploy()
+		}
 		writeJSON(writer, http.StatusOK, post)
 	}
 }
