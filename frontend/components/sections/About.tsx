@@ -2,9 +2,8 @@ import { FACTS } from "../../lib/profile";
 
 export default function About() {
   return (
-    <section className="wrap" id="about">
+    <section className="wrap sec" id="about">
       <div className="sec-head">
-        <span className="sec-no">01</span>
         <h2>About</h2>
       </div>
       <div className="about-grid">
@@ -28,14 +27,14 @@ export default function About() {
             engineering roles.
           </p>
         </div>
-        <div className="facts">
+        <dl className="facts">
           {FACTS.map(([k, v]) => (
             <div className="fact" key={k}>
-              <span className="k">{k}</span>
-              <span className="v">{v}</span>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       </div>
     </section>
   );

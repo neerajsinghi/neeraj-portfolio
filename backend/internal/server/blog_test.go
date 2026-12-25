@@ -134,6 +134,23 @@ func TestContentImportCreatesEditableDraft(t *testing.T) {
 	}
 }
 
+func TestContentImportPublishesWhenRequested(t *testing.T) {
+	store := &fakeBlogStore{}
+	body := `{"title":"Production Go Timeouts","slug":"production-go-timeouts","description":"A detailed guide to timeout budgets in production Go services.","tags":["go"],"article_markdown":"This article body is intentionally longer than one hundred characters so the imported blog input satisfies validation and remains editable in the admin console.","linkedin_post":"LinkedIn copy","social_post":"Social copy","type":"blog","cover":{"id":"cover","alt":"Cover","path":"content/images/x/cover.png","url":"https://example.com/cover.png"},"diagrams":[{"id":"flow","alt":"Flow","mermaid":"flowchart LR","url":"https://example.com/flow.png"}]}`
+	request := httptest.NewRequest(http.MethodPost, "/api/internal/content/import?publish=true", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer import-secret")
+	response := httptest.NewRecorder()
+
+	contentImportHandler(store, "import-secret")(response, request)
+
+	if response.Code != http.StatusCreated || !strings.Contains(response.Body.String(), `"status":"published"`) {
+		t.Fatalf("status = %d, want 201 with a published post; body = %s", response.Code, response.Body.String())
+	}
+	if store.created.Status != blog.StatusPublished {
+		t.Fatalf("imported status = %q, want published", store.created.Status)
+	}
+}
+
 func TestContentImportIsAuthenticatedAndIdempotent(t *testing.T) {
 	body := `{"title":"Production Go Timeouts","slug":"production-go-timeouts","description":"A detailed guide to timeout budgets in production Go services.","tags":["go"],"article_markdown":"This article body is intentionally longer than one hundred characters so the imported blog input satisfies validation and remains editable in the admin console.","linkedin_post":"LinkedIn copy","social_post":"Social copy"}`
 
