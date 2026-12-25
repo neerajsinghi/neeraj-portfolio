@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import { getBlogPost } from "../../../lib/blogs";
+import { og, ogFonts } from "../../../lib/og";
 
 export const alt = "Engineering article by Neeraj Singhi";
 export const size = { width: 1200, height: 630 };
@@ -25,27 +26,30 @@ export default async function BlogOpenGraphImage({ params }: Props) {
         (
             <div
                 style={{
-                    background: "#08101d",
-                    color: "#f2f6ff",
+                    background: og.bg,
+                    backgroundImage: og.glow,
+                    color: og.text,
                     display: "flex",
                     flexDirection: "column",
+                    fontFamily: og.body,
                     height: "100%",
                     justifyContent: "space-between",
-                    padding: "72px 84px",
+                    padding: "64px 84px",
                     width: "100%",
                 }}
             >
-                <div style={{ color: "#45e0c1", display: "flex", fontSize: 25, letterSpacing: 0 }}>
-                    NEERAJSINGHI.COM / BLOGS
+                <div style={{ alignItems: "baseline", display: "flex", fontSize: 27, justifyContent: "space-between", width: "100%" }}>
+                    <div style={{ display: "flex", fontFamily: og.display, fontSize: 30, fontWeight: 700 }}>Neeraj Singhi</div>
+                    <div style={{ color: og.dim, display: "flex" }}>neerajsinghi.com/blogs</div>
                 </div>
-                <div style={{ display: "flex", fontSize: title.length > 90 ? 50 : 62, fontWeight: 700, letterSpacing: 0, lineHeight: 1.15 }}>
+                <div style={{ display: "flex", fontFamily: og.display, fontSize: title.length > 90 ? 46 : title.length > 55 ? 56 : 66, fontWeight: 700, letterSpacing: -1.5, lineHeight: 1.12 }}>
                     {title}
                 </div>
-                <div style={{ borderTop: "2px solid #25334a", color: "#f4bf5f", display: "flex", fontSize: 25, paddingTop: 24, width: "100%" }}>
-                    {["Neeraj Singhi", ...tags].join(" · ")}
+                <div style={{ borderTop: `2px solid ${og.line}`, color: og.muted, display: "flex", fontSize: 27, paddingTop: 26, width: "100%" }}>
+                    {tags.length ? tags.join(", ") : "Go, distributed backends, cloud infrastructure and applied AI"}
                 </div>
             </div>
         ),
-        size
+        { ...size, fonts: await ogFonts() }
     );
 }

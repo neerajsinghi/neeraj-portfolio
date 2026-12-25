@@ -1,0 +1,97 @@
+package content
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const blogWithDiagrams = `{"title":"Reliable Go Services","slug":"reliable-go-services","description":"A practical guide to reliability patterns for production Go services and the tradeoffs behind them.","tags":["go","backend"],"article_markdown":"# Reliable Go Services\n\nThis article body is intentionally longer than one hundred characters so ParseBundle accepts it.\n\n{{DIAGRAM:request-flow}}\n\nMore prose.\n\n{{DIAGRAM:ghost}}\n\nEnd.","linkedin_post":"Guide {{CANONICAL_URL}}","social_post":"Guide {{CANONICAL_URL}}","diagrams":[{"id":"request-flow","alt":"Request flow","mermaid":"flowchart LR\n A-->B"},{"id":"unplaced","alt":"x","mermaid":"flowchart LR\n A-->B"},{"id":"Bad ID","alt":"x","mermaid":"flowchart LR\n A-->B"}]}`
+
+func TestParseBundleKeepsOnlyPlacedValidDiagrams(t *testing.T) {
+	bundle, err := ParseBundle(blogWithDiagrams)
+	if err != nil {
+		t.Fatalf("ParseBundle() error = %v", err)
+	}
+	if len(bundle.Diagrams) != 1 || bundle.Diagrams[0].ID != "request-flow" {
+		t.Fatalf("diagrams = %#v, want only request-flow", bundle.Diagrams)
+	}
+	if strings.Contains(bundle.Article, "ghost") || !strings.Contains(bundle.Article, "{{DIAGRAM:request-flow}}") {
+		t.Fatalf("placeholders not reconciled: %q", bundle.Article)
+	}
+}
+
+func TestRenderVisualsEmbedsDiagramsAndCover(t *testing.T) {
+	bundle, err := ParseBundle(blogWithDiagrams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	rendered, warnings, err := RenderVisuals(context.Background(), bundle, RenderOptions{
+		RepoRoot: root, ImagesDir: "content/images/2026-01-01", BaseURL: "https://example.com/raw/",
+		Diagram: func(_ context.Context, _, output string) error { return os.WriteFile(output, []byte("png"), 0o644) },
+	})
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("RenderVisuals() error = %v, warnings = %v", err, warnings)
+	}
+	wantURL := "https://example.com/raw/content/images/2026-01-01/request-flow.png"
+	if !strings.Contains(rendered.Article, "![Request flow]("+wantURL+")") || strings.Contains(rendered.Article, "{{DIAGRAM") {
+		t.Fatalf("article missing embedded diagram: %q", rendered.Article)
+	}
+	if rendered.Cover == nil || rendered.Cover.URL != "https://example.com/raw/content/images/2026-01-01/cover.png" {
+		t.Fatalf("cover = %#v", rendered.Cover)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "content", "images", "2026-01-01", "cover.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(raw))
+	if err != nil || decoded.Bounds().Dx() != 1200 || decoded.Bounds().Dy() != 630 {
+		t.Fatalf("cover is not a 1200x630 PNG: %v", err)
+	}
+	if images := rendered.LinkedInImages(); len(images) != 2 || images[0].ID != "cover" {
+		t.Fatalf("LinkedInImages() = %#v", images)
+	}
+}
+
+func TestRenderVisualsDropsDiagramThatFailsToRender(t *testing.T) {
+	bundle, err := ParseBundle(blogWithDiagrams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, warnings, err := RenderVisuals(context.Background(), bundle, RenderOptions{
+		RepoRoot: t.TempDir(), ImagesDir: "content/images/x", BaseURL: "https://example.com",
+		Diagram: func(context.Context, string, string) error { return errors.New("parse error") },
+	})
+	if err != nil {
+		t.Fatalf("RenderVisuals() error = %v", err)
+	}
+	if len(warnings) != 1 || len(rendered.Diagrams) != 0 || strings.Contains(rendered.Article, "{{DIAGRAM") {
+		t.Fatalf("failed diagram not dropped cleanly: warnings=%v diagrams=%#v article=%q", warnings, rendered.Diagrams, rendered.Article)
+	}
+	if rendered.Cover == nil {
+		t.Fatal("cover should still be rendered")
+	}
+}
+
+func TestParseLinkedInBundleKeepsHeadlineAndOneDiagram(t *testing.T) {
+	raw := `{"title":"Seniority","slug":"seniority","description":"d","tags":["career"],"linkedin_post":"post","social_post":"short","image_headline":"Seniority is judgment, not speed","diagrams":[{"id":"a","alt":"a","mermaid":"flowchart LR\n A-->B"},{"id":"b","alt":"b","mermaid":"flowchart LR\n A-->B"}]}`
+	bundle, err := ParseLinkedInBundle(raw)
+	if err != nil {
+		t.Fatalf("ParseLinkedInBundle() error = %v", err)
+	}
+	if bundle.ImageHeadline == "" || len(bundle.Diagrams) != 1 {
+		t.Fatalf("bundle = %#v", bundle)
+	}
+}
+
+func TestCoverPNGHandlesVeryLongHeadline(t *testing.T) {
+	if _, err := CoverPNG(strings.Repeat("Backpressure and overshoot ", 20), "ENGINEERING BLOG", []string{"go", "aws", "sqs", "ecs"}); err != nil {
+		t.Fatalf("CoverPNG() error = %v", err)
+	}
+}

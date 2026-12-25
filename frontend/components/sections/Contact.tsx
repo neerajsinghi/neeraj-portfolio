@@ -2,9 +2,8 @@ import { LINKS } from "../../lib/profile";
 
 export default function Contact() {
   return (
-    <section className="wrap" id="contact">
+    <section className="wrap sec" id="contact">
       <div className="sec-head">
-        <span className="sec-no">06</span>
         <h2>Get in touch</h2>
       </div>
       <div className="contact-grid">
@@ -16,7 +15,7 @@ export default function Contact() {
             </svg>
           </span>
           <span>
-            <span className="k">email</span>
+            <span className="k">Email</span>
             <br />
             <span className="v">{LINKS.email}</span>
           </span>
@@ -28,7 +27,7 @@ export default function Contact() {
             </svg>
           </span>
           <span>
-            <span className="k">linkedin</span>
+            <span className="k">LinkedIn</span>
             <br />
             <span className="v">in/neeraj-singhi-golang</span>
           </span>
@@ -40,7 +39,7 @@ export default function Contact() {
             </svg>
           </span>
           <span>
-            <span className="k">github</span>
+            <span className="k">GitHub</span>
             <br />
             <span className="v">github.com/neerajsinghi</span>
           </span>
@@ -53,7 +52,7 @@ export default function Contact() {
             </svg>
           </span>
           <span>
-            <span className="k">résumé</span>
+            <span className="k">Résumé</span>
             <br />
             <span className="v">Download PDF</span>
           </span>
