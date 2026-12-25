@@ -150,12 +150,9 @@ export default function AgentConsole() {
   return (
     <div className="console" id="agent">
       <div className="console-bar">
-        <span className="tdot r" />
-        <span className="tdot y" />
-        <span className="tdot g" />
-        <span className="console-title">
-          neeraj-agent · <span className="on">profile + blogs + tools online</span>
-        </span>
+        <span className="cdot" />
+        <span className="console-title">neeraj-agent</span>
+        <span className="console-state">profile, blogs and tools online</span>
       </div>
 
       <div className="stream" ref={streamRef}>
@@ -169,7 +166,7 @@ export default function AgentConsole() {
           return (
             <div key={i} className="trace">
               <span>
-                <span className="tool">▸ {it.tool}</span>
+                <span className="tool">{it.tool}</span>
                 <span className="arg">({it.arg})</span>
               </span>
               {it.sources && (

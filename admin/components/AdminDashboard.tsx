@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Archive, BookOpen, CalendarClock, Check, Download, ExternalLink, FilePlus2, LogIn, LogOut, PanelLeft, Save, Send, Trash2 } from "lucide-react";
+import { Archive, CalendarClock, Check, CircleAlert, Download, ExternalLink, LogIn, LogOut, Plus, Save, Send, Trash2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createPost, deletePost, listPosts, publishExternally, updatePost, type BlogInput, type BlogPost, type ExternalPlatform, type Status } from "../lib/api";
@@ -165,29 +165,31 @@ export default function AdminDashboard() {
         }
     }
 
-    if (!ready) return <main className="auth-state"><div className="auth-mark">NS</div><p>Loading editorial workspace…</p></main>;
+    if (!ready) return <main className="auth-state"><div className="auth-mark">NS</div><p>Loading your posts…</p></main>;
     if (!token) return (
         <main className="login-page">
             <section className="login-panel">
                 <div className="auth-mark">NS</div>
-                <span className="kicker">Private workspace</span>
                 <h1>Editorial console</h1>
                 <p>Draft, review, and publish engineering articles for neerajsinghi.com.</p>
-                {message && <div className="notice error">{message}</div>}
-                <button className="command primary" onClick={() => void beginLogin()}><LogIn size={17} /> Sign in with Cognito</button>
+                {message && <div className="notice" role="alert"><CircleAlert size={15} /> {message}</div>}
+                <button className="command primary" onClick={() => void beginLogin()}><LogIn size={16} /> Sign in with Cognito</button>
             </section>
         </main>
     );
+
+    const success = /^(Published|Scheduled|Archived|Draft saved|Post deleted)/.test(message);
+    const isLive = Boolean(selected && (selected.status === "published" || (selected.status === "scheduled" && selected.scheduled_at && new Date(selected.scheduled_at) <= new Date())));
 
     return (
         <div className="admin-shell">
             <header className="admin-header">
                 <div className="admin-brand"><span>NS</span><div><b>Editorial console</b><small>neerajsinghi.com</small></div></div>
-                <div className="admin-session"><span className="role-badge">{isAdmin ? "Admin" : "Editor"}</span><button className="icon-button" onClick={logout} title="Sign out"><LogOut size={18} /></button></div>
+                <div className="admin-session"><span className="role-badge">{isAdmin ? "Admin" : "Editor"}</span><button className="command quiet" onClick={logout}><LogOut size={16} /> Sign out</button></div>
             </header>
 
-            <aside className="post-rail">
-                <div className="rail-head"><span><PanelLeft size={16} /> Posts</span><button className="icon-button" onClick={newPost} title="New post"><FilePlus2 size={18} /></button></div>
+            <aside className="post-rail" aria-label="Posts">
+                <div className="rail-head"><h2>Posts <span>{posts.length}</span></h2><button className="command" onClick={newPost}><Plus size={16} /> New post</button></div>
                 <div className="rail-filters">
                     <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as Status | "all")} aria-label="Filter by status">
                         <option value="all">All statuses</option>
@@ -205,76 +207,111 @@ export default function AdminDashboard() {
                 </div>
                 <div className="post-list">
                     {visiblePosts.map((post) => (
-                        <button className={`post-row ${selectedID === post.id ? "active" : ""}`} key={post.id} onClick={() => selectPost(post)}>
-                            <span className={`status-dot ${post.status}`} />
-                            <span><b>{post.title}</b><small>{post.status === "scheduled" ? `scheduled ${formatDateTime(post.scheduled_at)}` : post.status} · v{post.version}</small></span>
+                        <button className={`post-row ${selectedID === post.id ? "active" : ""}`} key={post.id} onClick={() => selectPost(post)} aria-current={selectedID === post.id ? "true" : undefined}>
+                            <b>{post.title || "Untitled"}</b>
+                            <small>
+                                <span className={`status ${post.status}`}>{statusLabel[post.status]}</span>
+                                <span>{post.status === "scheduled" ? formatDateTime(post.scheduled_at) : `Updated ${formatDay(post.updated_at)}`}</span>
+                                <span>v{post.version}</span>
+                            </small>
                         </button>
                     ))}
-                    {posts.length === 0 && <p className="rail-empty">No posts yet.</p>}
-                    {posts.length > 0 && visiblePosts.length === 0 && <p className="rail-empty">No posts match this filter.</p>}
+                    {posts.length === 0 && <p className="rail-empty">No posts yet. Select New post to write the first one.</p>}
+                    {posts.length > 0 && visiblePosts.length === 0 && <p className="rail-empty">No posts have this status. Choose another filter.</p>}
                 </div>
             </aside>
 
             <main className="editor-workspace">
                 <div className="editor-toolbar">
-                    <div className="mode-switch" role="tablist" aria-label="Editor mode">
-                        <button className={mode === "edit" ? "active" : ""} onClick={() => setMode("edit")}>Edit</button>
-                        <button className={mode === "preview" ? "active" : ""} onClick={() => setMode("preview")}>Read &amp; review</button>
+                    <div className="toolbar-lead">
+                        <div className="mode-switch" role="group" aria-label="Editor mode">
+                            <button aria-pressed={mode === "edit"} onClick={() => setMode("edit")}>Write</button>
+                            <button aria-pressed={mode === "preview"} onClick={() => setMode("preview")}>Preview</button>
+                        </div>
+                        <span className="doc-state">
+                            {selected ? <><span className={`status ${selected.status}`}>{statusLabel[selected.status]}</span> version {selected.version}</> : "New post, not saved yet"}
+                        </span>
                     </div>
                     <div className="editor-actions">
-                        {selected && isAdmin && <button className="icon-button danger" onClick={() => void remove()} title="Delete post" disabled={busy}><Trash2 size={17} /></button>}
-                        {selected && (selected.status === "published" || (selected.status === "scheduled" && selected.scheduled_at && new Date(selected.scheduled_at) <= new Date())) && <a className="icon-button" href={`https://neerajsinghi.com/blogs/${selected.slug}`} target="_blank" rel="noreferrer" title="Read published article"><ExternalLink size={17} /></a>}
-                        {selected?.devto_url && <a className="icon-button" href={selected.devto_url} target="_blank" rel="noreferrer" title="View on DEV">DEV</a>}
-                        {selected?.linkedin_url && <a className="icon-button" href={selected.linkedin_url} target="_blank" rel="noreferrer" title="View on LinkedIn">in</a>}
+                        {selected && isAdmin && <button className="icon-button danger" onClick={() => void remove()} title="Delete post" aria-label="Delete post" disabled={busy}><Trash2 size={16} /></button>}
+                        {selected && isLive && <a className="command quiet" href={`https://neerajsinghi.com/blogs/${selected.slug}`} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Live article</a>}
+                        {selected?.devto_url && <a className="command quiet" href={selected.devto_url} target="_blank" rel="noreferrer"><ExternalLink size={15} /> DEV</a>}
+                        {selected?.linkedin_url && <a className="command quiet" href={selected.linkedin_url} target="_blank" rel="noreferrer"><ExternalLink size={15} /> LinkedIn</a>}
                         {selected && isAdmin && selected.status !== "archived" && <button className="command" onClick={() => void save("archived")} disabled={busy}><Archive size={16} /> Archive</button>}
                         <button className="command" onClick={() => void save("draft")} disabled={busy || locked}><Save size={16} /> Save draft</button>
-                        {isAdmin && <button className="command schedule" onClick={() => void save("scheduled")} disabled={busy || !draft.scheduled_at}><CalendarClock size={16} /> Schedule</button>}
-                        {isAdmin && <button className="command primary" onClick={() => void publishSelected()} disabled={busy}><Send size={16} /> Publish selected</button>}
+                        {isAdmin && <button className="command" onClick={() => void save("scheduled")} disabled={busy || !draft.scheduled_at} title={draft.scheduled_at ? undefined : "Set a publication time first"}><CalendarClock size={16} /> Schedule</button>}
+                        {isAdmin && <button className="command primary" onClick={() => void publishSelected()} disabled={busy}><Send size={16} /> Publish</button>}
                     </div>
                 </div>
 
-                {message && <div className={`notice ${message.includes("success") || message.includes("saved") ? "success" : ""}`}><Check size={15} /> {message}</div>}
-                {locked && <div className="notice">Published posts are read-only for editors. An admin can update or unpublish them.</div>}
+                {message && <div className={`notice ${success ? "success" : ""}`} role="status">{success ? <Check size={15} /> : <CircleAlert size={15} />} {message}</div>}
+                {locked && <div className="notice"><CircleAlert size={15} /> Published posts are read-only for editors. An admin can update or unpublish them.</div>}
 
                 {mode === "edit" ? (
-                    <div className="editor-form">
-                        <label>Title<input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} disabled={locked} maxLength={120} /></label>
-                        <div className="field-row">
-                            <label>Slug<input value={draft.slug} onChange={(event) => setDraft({ ...draft, slug: event.target.value })} disabled={locked} placeholder="reliable-go-services" /></label>
-                            <label>Tags<input value={draft.tags.join(", ")} onChange={(event) => setDraft({ ...draft, tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} disabled={locked} placeholder="go, reliability" /></label>
+                    <div className="editor-layout">
+                        <div className="editor-form">
+                            <label className="title-field"><span className="sr-only">Title</span><textarea value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value.replace(/\n/g, " ") })} disabled={locked} maxLength={120} rows={2} placeholder="Article title" /></label>
+                            <label><span className="label-row">Description <Count value={draft.description} max={180} /></span><textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} disabled={locked} rows={3} maxLength={180} placeholder="One or two sentences shown under the title and in search results." /></label>
+                            <label className="content-field"><span className="label-row">Article (Markdown) <span className="count">{wordCount(draft.content_markdown)} words</span></span><textarea value={draft.content_markdown} onChange={(event) => setDraft({ ...draft, content_markdown: event.target.value })} disabled={locked} spellCheck /></label>
+                            <div className="field-row social-copy">
+                                <label><span className="label-row">LinkedIn post <Count value={draft.linkedin_post || ""} max={2500} /></span><textarea value={draft.linkedin_post || ""} onChange={(event) => setDraft({ ...draft, linkedin_post: event.target.value })} disabled={locked} rows={8} maxLength={2500} /></label>
+                                <label><span className="label-row">Short social post <Count value={draft.social_post || ""} max={280} /></span><textarea value={draft.social_post || ""} onChange={(event) => setDraft({ ...draft, social_post: event.target.value })} disabled={locked} rows={8} maxLength={280} /></label>
+                            </div>
                         </div>
-                        {isAdmin && <label className="schedule-field">Publication schedule<input type="datetime-local" value={toLocalDateTime(draft.scheduled_at)} min={toLocalDateTime(new Date(Date.now() + 60_000).toISOString())} onChange={(event) => setDraft({ ...draft, scheduled_at: event.target.value ? new Date(event.target.value).toISOString() : "" })} /><small>Uses your local time and publishes automatically at the selected moment.</small></label>}
-                        {isAdmin && <div className="auto-publish-field">
-                            <small>When this goes live, also auto-publish to:</small>
-                            <label><input type="checkbox" checked={draft.publish_devto || false} onChange={(event) => setDraft({ ...draft, publish_devto: event.target.checked })} /> DEV</label>
-                            <label><input type="checkbox" checked={draft.publish_linkedin || false} onChange={(event) => setDraft({ ...draft, publish_linkedin: event.target.checked })} /> LinkedIn</label>
-                        </div>}
-                        <label>Description<textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} disabled={locked} rows={3} maxLength={180} /></label>
-                        <label className="content-field">Markdown<textarea value={draft.content_markdown} onChange={(event) => setDraft({ ...draft, content_markdown: event.target.value })} disabled={locked} spellCheck /></label>
-                        <div className="field-row social-copy">
-                            <label>LinkedIn post<textarea value={draft.linkedin_post || ""} onChange={(event) => setDraft({ ...draft, linkedin_post: event.target.value })} disabled={locked} rows={8} maxLength={2500} /></label>
-                            <label>Short social post<textarea value={draft.social_post || ""} onChange={(event) => setDraft({ ...draft, social_post: event.target.value })} disabled={locked} rows={8} maxLength={280} /></label>
-                        </div>
-                        {isAdmin && <section className="publish-panel" aria-label="Publishing destinations">
-                            <div><b>Publishing destinations</b><small>External posts use the personal-site article as their canonical URL.</small></div>
-                            <label><input type="checkbox" checked={destinations.website} onChange={(event) => setDestinations({ ...destinations, website: event.target.checked })} /> Personal site</label>
-                            <label><input type="checkbox" checked={destinations.devto} onChange={(event) => setDestinations({ ...destinations, devto: event.target.checked })} /> DEV</label>
-                            <label><input type="checkbox" checked={destinations.linkedin} onChange={(event) => setDestinations({ ...destinations, linkedin: event.target.checked })} /> LinkedIn</label>
-                            <button className="command" type="button" onClick={exportForMedium} disabled={!draft.content_markdown}><Download size={16} /> Export for Medium</button>
-                        </section>}
+
+                        <aside className="settings" aria-label="Post settings">
+                            <section>
+                                <h3>Details</h3>
+                                <label>Slug<input value={draft.slug} onChange={(event) => setDraft({ ...draft, slug: event.target.value })} disabled={locked} placeholder="reliable-go-services" /><small>neerajsinghi.com/blogs/{draft.slug || "…"}</small></label>
+                                <label>Tags<input value={draft.tags.join(", ")} onChange={(event) => setDraft({ ...draft, tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} disabled={locked} placeholder="go, reliability" /><small>Separate tags with commas.</small></label>
+                            </section>
+                            {isAdmin && <section>
+                                <h3>Schedule</h3>
+                                <label>Publication time<input type="datetime-local" value={toLocalDateTime(draft.scheduled_at)} min={toLocalDateTime(new Date(Date.now() + 60_000).toISOString())} onChange={(event) => setDraft({ ...draft, scheduled_at: event.target.value ? new Date(event.target.value).toISOString() : "" })} /><small>In your local time. The post goes live automatically.</small></label>
+                                <fieldset>
+                                    <legend>When it goes live, also post to</legend>
+                                    <label className="check"><input type="checkbox" checked={draft.publish_devto || false} onChange={(event) => setDraft({ ...draft, publish_devto: event.target.checked })} /> DEV</label>
+                                    <label className="check"><input type="checkbox" checked={draft.publish_linkedin || false} onChange={(event) => setDraft({ ...draft, publish_linkedin: event.target.checked })} /> LinkedIn</label>
+                                </fieldset>
+                            </section>}
+                            {isAdmin && <section aria-label="Publishing destinations">
+                                <h3>Publish now to</h3>
+                                <fieldset>
+                                    <legend className="sr-only">Destinations for the Publish button</legend>
+                                    <label className="check"><input type="checkbox" checked={destinations.website} onChange={(event) => setDestinations({ ...destinations, website: event.target.checked })} /> neerajsinghi.com</label>
+                                    <label className="check"><input type="checkbox" checked={destinations.devto} onChange={(event) => setDestinations({ ...destinations, devto: event.target.checked })} /> DEV</label>
+                                    <label className="check"><input type="checkbox" checked={destinations.linkedin} onChange={(event) => setDestinations({ ...destinations, linkedin: event.target.checked })} /> LinkedIn</label>
+                                </fieldset>
+                                <small>DEV and LinkedIn posts point back to the article on neerajsinghi.com as the canonical URL.</small>
+                                <button className="command" type="button" onClick={exportForMedium} disabled={!draft.content_markdown}><Download size={16} /> Export for Medium</button>
+                            </section>}
+                        </aside>
                     </div>
                 ) : (
                     <article className="preview-pane">
-                        <span className="preview-kicker"><BookOpen size={15} /> Read and review before publishing</span>
-                        <h1>{draft.title || "Untitled article"}</h1>
-                        <p className="preview-description">{draft.description}</p>
                         {draft.scheduled_at && <p className="schedule-summary"><CalendarClock size={15} /> Planned for {formatDateTime(draft.scheduled_at)}</p>}
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{draft.content_markdown || "Start writing to see the preview."}</ReactMarkdown>
+                        <h1>{draft.title || "Untitled article"}</h1>
+                        {draft.description && <p className="preview-description">{draft.description}</p>}
+                        {draft.content_markdown ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{draft.content_markdown}</ReactMarkdown> : <p className="preview-empty">Nothing to preview yet. Switch to Write and add the article.</p>}
                     </article>
                 )}
             </main>
         </div>
     );
+}
+
+const statusLabel: Record<Status, string> = { draft: "Draft", scheduled: "Scheduled", published: "Published", archived: "Archived" };
+
+function Count({ value, max }: { value: string; max: number }) {
+    return <span className={`count ${value.length >= max ? "full" : ""}`}>{value.length} / {max}</span>;
+}
+
+function wordCount(text: string) {
+    return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
+
+function formatDay(value: string) {
+    return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(new Date(value));
 }
 
 function toLocalDateTime(value?: string) {
