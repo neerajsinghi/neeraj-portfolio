@@ -1,0 +1,23 @@
+{
+  "title": "How Teams Actually Evaluate Backend Candidates Beyond the Whiteboard",
+  "slug": "how-teams-evaluate-backend-candidates-beyond-whiteboard",
+  "description": "A look at what experienced hiring panels actually weigh when evaluating senior backend engineers, beyond system design diagrams.",
+  "tags": [
+    "hiring",
+    "backend",
+    "engineering",
+    "interviewing"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "The whiteboard system design round gets most of the attention. But it's rarely where hiring decisions are actually made.\n\nAfter sitting on both sides of backend interviews, here's what I've noticed experienced panels quietly weight more heavily than candidates expect:\n\n**How you handle constraint changes mid-conversation.** Strong engineers don't freeze when the interviewer says \"now assume you have 10x the load\" or \"the client can't afford a managed database.\" They reason out loud, adjust without drama, and show their thinking. That flexibility signals real production experience more than a clean initial design.\n\n**What you choose not to build.** Candidates who justify scope decisions — \"I'd skip the caching layer here because the read pattern doesn't warrant it yet\" — stand out. Over-engineering on a whiteboard is a yellow flag. It suggests someone optimizing for looking thorough rather than thinking practically.\n\n**How you talk about past failures or tradeoffs.** Not in a confessional way. In a grounded, specific way that shows you extracted something useful. \"We chose X, it worked until Y, so we moved to Z\" is a better signal than a perfect story with no friction.\n\n**Whether you ask clarifying questions early.** Not to stall, but because real systems have business context that shapes every technical choice. Candidates who dive into solutions before understanding who's using the system and how often usually produce designs that are technically complete and practically wrong.\n\nNone of this is secret. But it gets deprioritized when interview prep is laser-focused on memorizing patterns.\n\nThe engineers who tend to advance in backend hiring processes are the ones who make their reasoning visible, not just their solutions.\n\nWhat's a signal you've come to trust when evaluating — or being evaluated by — a strong engineering team?",
+  "social_post": "Backend hiring panels weigh more than your system design diagram. Constraint handling, scope judgment, honest tradeoff stories, and early clarifying questions often matter more. Make your reasoning visible, not just your solution.",
+  "created_at": "2026-12-26T01:32:23Z",
+  "type": "linkedin",
+  "image_headline": "Backend hiring panels care more about your reasoning than your design",
+  "cover": {
+    "id": "cover",
+    "alt": "Backend hiring panels care more about your reasoning than your design",
+    "path": "content/images/2026-12-26/cover.png",
+    "url": "https://raw.githubusercontent.com/neerajsinghi/neeraj-portfolio/main/content/images/2026-12-26/cover.png"
+  }
+}
