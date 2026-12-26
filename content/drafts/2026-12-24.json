@@ -1,0 +1,16 @@
+{
+  "title": "Hard-Won Production Philosophy",
+  "slug": "hard-won-production-philosophy",
+  "description": "Neeraj shares personal engineering philosophy lessons learned from years of building production backend and distributed systems.",
+  "tags": [
+    "backend engineering",
+    "engineering philosophy",
+    "distributed systems",
+    "production systems"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "The lessons that shaped how I build systems didn't come from documentation. They came from production.\n\nAfter years of working on distributed backends, data-intensive services, and cloud infrastructure, a few things have calcified into personal philosophy — not rules, but positions I hold until proven wrong.\n\n**Complexity is a liability, not a credential.**\nEvery clever abstraction you add today is a cognitive tax someone pays at 2am six months from now. I've seen elegant architectures that were genuinely hard to operate, and simple ones that ran quietly for years. Simplicity isn't a junior instinct. It's a discipline.\n\n**Operational readiness is a first-class design concern.**\nI've stopped treating observability, graceful degradation, and failure modes as things you add after the feature works. They're part of what 'working' means. A system that functions in happy-path demos but can't be diagnosed in production isn't finished — it's deferred risk.\n\n**Consistency beats cleverness over time.**\nThe highest-leverage thing in a long-lived codebase isn't the smartest solution to any single problem. It's predictable patterns that new teammates can read, extend, and debug without needing tribal knowledge. Cleverness has a shelf life. Consistency compounds.\n\n**Your tolerance for ambiguity is a production skill.**\nReal systems operate under incomplete information — partial failures, contradictory requirements, changing constraints. The engineers who handle that well aren't the ones who wait for clarity. They make reasonable bets, document their reasoning, and build in room to be wrong.\n\nNone of these came from a course or a framework. They came from shipping things, watching them break, and paying attention to why.\n\nWhat's one principle you've built through experience that you couldn't have read your way into?",
+  "social_post": "Lessons that shaped how I build systems didn't come from docs — they came from production. Simplicity is a discipline. Operational readiness is design. Consistency compounds. What principle did you earn the hard way?",
+  "created_at": "2026-12-24T02:33:23Z",
+  "type": "linkedin"
+}
