@@ -1,15 +1,34 @@
 name: Content - Timed Release
 
-# Merges one open content draft per slot and publishes it. Two slots a day:
+# Merges one open content draft per slot and publishes it: the oldest blog in
+# the day's blog slot (site, DEV, LinkedIn) and the oldest LinkedIn-only draft
+# in the day's LinkedIn slot.
 #
-#   04:20 UTC (~10:00 IST)  the oldest blog draft      -> site, DEV, LinkedIn
-#   12:50 UTC (~18:30 IST)  the oldest LinkedIn-only draft -> LinkedIn
+# Slots are per weekday, in the audience's local time (IST), from the 2026
+# posting-time studies, which all report local-time results:
+#   - blog, late morning: Sprout Social's Technology & Software windows
+#     (Mon 12-1pm, Tue-Thu from 10am, Fri 11am-1pm), in line with LinkedIn's
+#     own 10-11am Tue-Thu guidance. People are at work and click through.
+#   - LinkedIn-only, late afternoon: Buffer's top hour per day across 4.8M
+#     posts (Mon 5pm, Tue 4pm, Wed 4pm, Thu 5pm, Fri 3pm).
+#   - weekends are the weakest days in every study (Sprout says skip them),
+#     so these are the least-bad hours: Saturday 9am then 6pm (Buffer);
+#     Sunday 6am (Hootsuite's top Sunday hour and in Buffer's top three) and
+#     Sunday 9pm (Buffer's late-evening peak). No study finds a good Sunday
+#     daytime hour.
 #
-# Mid-morning and early evening in the audience's timezone are the two
-# high-reach LinkedIn windows in the 2026 posting-time studies, and keeping
-# the day's two LinkedIn posts ~8 hours apart stops them competing. GitHub
-# usually starts scheduled runs a few minutes late, hence the :20/:50 crons.
-# To move a slot, change its cron here and in the `kind` expression below.
+#            blog (IST)   LinkedIn-only (IST)
+#   Mon      12:00        17:00
+#   Tue      10:00        16:00
+#   Wed      10:00        16:00
+#   Thu      10:00        17:00
+#   Fri      11:00        15:00
+#   Sat      09:00        18:00
+#   Sun      06:00        21:00
+#
+# Crons are UTC (IST - 5:30) and fire 10 minutes early because GitHub usually
+# starts scheduled runs a few minutes late. A cron before 08:00 UTC is a blog
+# slot, a later one is a LinkedIn-only slot; keep that split when moving them.
 #
 # Oldest first, one per kind per day, so a backlog drains a post a day; the
 # draft workflow stops adding to a kind's queue until it is empty.
@@ -21,8 +40,18 @@ name: Content - Timed Release
 
 on:
   schedule:
-    - cron: "20 4 * * *"
-    - cron: "50 12 * * *"
+    # Blog slots
+    - cron: "20 6 * * 1"    # Mon 12:00 IST
+    - cron: "20 4 * * 2-4"  # Tue-Thu 10:00 IST
+    - cron: "20 5 * * 5"    # Fri 11:00 IST
+    - cron: "20 3 * * 6"    # Sat 09:00 IST
+    - cron: "20 0 * * 0"    # Sun 06:00 IST
+    # LinkedIn-only slots
+    - cron: "20 11 * * 1,4" # Mon, Thu 17:00 IST
+    - cron: "20 10 * * 2,3" # Tue, Wed 16:00 IST
+    - cron: "20 9 * * 5"    # Fri 15:00 IST
+    - cron: "20 12 * * 6"   # Sat 18:00 IST
+    - cron: "20 15 * * 0"   # Sun 21:00 IST
   workflow_dispatch:
     inputs:
       kind:
@@ -54,10 +83,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           INPUT_PR: ${{ inputs.pr }}
-          KIND: ${{ github.event_name != 'schedule' && inputs.kind || (github.event.schedule == '20 4 * * *' && 'blog' || 'linkedin') }}
+          INPUT_KIND: ${{ inputs.kind }}
+          SCHEDULE: ${{ github.event.schedule }}
           RELEASE_TZ: ${{ vars.CONTENT_RELEASE_TZ || 'Asia/Kolkata' }}
         run: |
           set -euo pipefail
+
+          # A scheduled run's kind comes from its cron hour (UTC): blog slots
+          # are all before 08:00, LinkedIn-only slots after.
+          KIND="${INPUT_KIND:-any}"
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            read -r _ slot_hour _ <<<"$SCHEDULE"
+            if (( 10#$slot_hour < 8 )); then KIND="blog"; else KIND="linkedin"; fi
+          fi
+          echo "Release kind: $KIND"
 
           # One post per kind per day on the schedule. Manual runs are a
           # deliberate extra release and skip this check.

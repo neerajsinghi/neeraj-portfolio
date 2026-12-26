@@ -280,8 +280,8 @@ Terraform variables (`terraform.tfvars`):
 | `frontend.yml`          | Push to `main` → `frontend/**`, or any blog publish (`content-import.yml`, or the backend via `FRONTEND_DEPLOY_TOKEN`) | Type-check+build → Amplify deploy                 |
 | `admin.yml`             | Push to `main` → `admin/**`    | Type-check+build → admin Amplify deploy           |
 | `bootstrap-secrets.yml` | Manual (`workflow_dispatch`)   | GitHub secrets → SSM Parameter Store              |
-| `content-draft.yml`     | Daily at 07:00 IST or manual   | Generate a blog and a LinkedIn bundle, open draft PRs |
-| `content-release.yml`   | ~10:00 and ~18:30 IST, or manual | Merge the oldest open draft of the slot's kind and publish it |
+| `content-draft.yml`     | Daily at 04:00 IST or manual   | Generate a blog and a LinkedIn bundle, open draft PRs |
+| `content-release.yml`   | Two per-weekday slots, or manual | Merge the oldest open draft of the slot's kind and publish it |
 | `content-import.yml`    | Draft merged, or dispatched    | Import a blog to the site / post a LinkedIn bundle |
 | `content-publish.yml`   | Dispatched with approval       | Publish an approved bundle to DEV and/or LinkedIn |
 
@@ -295,8 +295,8 @@ Use an Atlas M0 free cluster for the blog collections and store its SRV connecti
 
 The pipeline runs on its own and publishes a blog and a LinkedIn-only post every day:
 
-1. **Content - Daily Draft** (07:00 IST) generates two bundles under `content/drafts/` — a blog (`<date>.json`) and a LinkedIn-only post (`<date>-linkedin.json`) — renders their images into `content/images/`, and opens one draft PR each. A kind that still has an open draft waiting is skipped, so a backlog drains instead of leaving every post days stale.
-2. **Content - Timed Release** merges the oldest open draft of the slot's kind and starts publishing: the blog at ~10:00 IST, the LinkedIn-only post at ~18:30 IST. Mid-morning and early evening in the audience's timezone are the two high-reach LinkedIn windows, and the gap keeps the day's two LinkedIn posts from competing. Change the crons in `content-release.yml` to move a slot.
+1. **Content - Daily Draft** (04:00 IST) generates two bundles under `content/drafts/` — a blog (`<date>.json`) and a LinkedIn-only post (`<date>-linkedin.json`) — renders their images into `content/images/`, and opens one draft PR each. A kind that still has an open draft waiting is skipped, so a backlog drains instead of leaving every post days stale.
+2. **Content - Timed Release** merges the oldest open draft of the slot's kind and starts publishing. Slots follow the best LinkedIn hours per weekday in the audience's local time (IST): the blog late morning (Mon 12:00, Tue–Thu 10:00, Fri 11:00, Sat 09:00, Sun 06:00) and the LinkedIn-only post late afternoon (Mon/Thu 17:00, Tue/Wed 16:00, Fri 15:00, Sat 18:00, Sun 21:00). The sources and the cron table are at the top of `content-release.yml`.
 3. A blog bundle is published on the site first, then to DEV and LinkedIn with the site URL as canonical. A LinkedIn-only bundle is posted to LinkedIn.
 
 To stay in control: label a draft PR `hold` to keep it out of the queue, edit the bundle on its branch before the slot, set the repository variable `CONTENT_AUTO_RELEASE=false` to pause releases, or run **Content - Timed Release** manually with a kind or a PR number. Merging a blog PR by hand still only imports it as an admin draft. The release never merges a PR that touches anything besides one bundle and its images.
