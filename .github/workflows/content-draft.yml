@@ -2,9 +2,9 @@ name: Content - Daily Draft
 
 on:
   schedule:
-    # 07:00 IST. Runs well ahead of Content - Timed Release (10:00 IST) so the
-    # day's draft is open and ready to go out in that slot.
-    - cron: "30 1 * * *"
+    # 04:00 IST. Early enough for the first release slot of the week
+    # (Sunday 06:00 IST) with room for a late-starting scheduled run.
+    - cron: "30 22 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       type:
-        description: "Optional override: blog or linkedin (default alternates by day)"
+        description: "Draft only this kind (default: both a blog and a linkedin post)"
         required: false
         type: choice
         options: ["", "blog", "linkedin"]
@@ -21,6 +21,12 @@ on:
 jobs:
   draft:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every day drafts one blog and one LinkedIn-only post; a manual run
+        # with a type drafts just that one.
+        kind: ${{ fromJSON(inputs.type && format('["{0}"]', inputs.type) || '["blog","linkedin"]') }}
     permissions:
       contents: write
       pull-requests: write
@@ -29,18 +35,43 @@ jobs:
       ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
       ANTHROPIC_HTTP_TIMEOUT: 180s
     steps:
+      - name: Skip when this kind already has a queue
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -euo pipefail
+          # Each kind is released once a day, so drafting on top of a backlog
+          # would keep every post that many days stale forever. Scheduled runs
+          # draft only when nothing of this kind is waiting (drafts labelled
+          # `hold` do not count); manual runs always draft.
+          queued="$(gh pr list --state open --base main --limit 200 --json headRefName,title,labels \
+            --jq "[.[] | select(.headRefName | startswith(\"content/draft-\")) | select(.title | contains(\"($KIND)\")) | select([.labels[].name] | index(\"hold\") | not)] | length")"
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" && "$queued" -ge 1 ]]; then
+            echo "$queued open $KIND drafts are already waiting for release; not drafting another."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.queue.outputs.skip != 'true'
 
       - uses: actions/setup-go@v5
+        if: steps.queue.outputs.skip != 'true'
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
       - uses: actions/setup-node@v4
+        if: steps.queue.outputs.skip != 'true'
         with:
           node-version: 22
 
       - name: Install Mermaid renderer
+        if: steps.queue.outputs.skip != 'true'
         run: |
           set -euo pipefail
           npm install --global @mermaid-js/mermaid-cli@12.2.0
@@ -49,23 +80,20 @@ jobs:
           echo "MERMAID_PUPPETEER_CONFIG=$RUNNER_TEMP/puppeteer.json" >> "$GITHUB_ENV"
 
       - name: Generate article bundle
+        if: steps.queue.outputs.skip != 'true'
         id: draft
         env:
           INPUT_TOPIC: ${{ inputs.topic }}
-          INPUT_TYPE: ${{ inputs.type }}
+          KIND: ${{ matrix.kind }}
+          CONTENT_TZ: ${{ vars.CONTENT_RELEASE_TZ || 'Asia/Kolkata' }}
         run: |
           set -euo pipefail
-          day="$(date -u +%F)"
-          day_of_year="$(date -u +%j)"
+          # Name drafts by the audience's date: at 04:00 IST the UTC date is
+          # still the previous day.
+          day="$(TZ="$CONTENT_TZ" date +%F)"
+          day_of_year="$(TZ="$CONTENT_TZ" date +%j)"
           topic="${INPUT_TOPIC:-}"
-          kind="${INPUT_TYPE:-}"
-          if [ -z "$kind" ]; then
-            if (( (10#$day_of_year) % 2 == 0 )); then
-              kind="linkedin"
-            else
-              kind="blog"
-            fi
-          fi
+          kind="$KIND"
 
           if [ -z "$topic" ] && [ "$kind" = "blog" ]; then
             pillars=(
@@ -84,9 +112,8 @@ jobs:
               "Security-conscious systems software: pure-Go versus cgo, binary distribution, license enforcement, usage metering, cryptographic integrity, or daemon design"
               "AI backend engineering: RAG pipelines, semantic retrieval, tool execution, evaluation, model gateways, prompt security, observability, or token-cost control"
             )
-            # Blog days are always odd day-of-year, so (day-1)/2 walks the pillar
-            # list sequentially instead of skipping every other entry.
-            pillar_index=$(( ((10#$day_of_year - 1) / 2) % ${#pillars[@]} ))
+            # One blog a day: walk the pillar list in order.
+            pillar_index=$(( (10#$day_of_year - 1) % ${#pillars[@]} ))
             pillar="${pillars[$pillar_index]}"
             recent_titles="$(find content/drafts -type f -name '*.json' -mtime -90 -exec jq -r '.title' {} + 2>/dev/null | head -40 | tr '\n' '; ' || true)"
             topic="Choose one narrow, advanced, production-focused article thesis within this pillar: $pillar. Ground the angle in Neeraj's background as a senior Go/backend engineer working across microservices, distributed systems, security, performance, MongoDB/Redis, AWS, containers, observability, SDKs, and backend AI integration. At least 70% of the article must be backend mechanics and tradeoffs. Prefer Go examples. Do not write a beginner tutorial, generic technology overview, career post, frontend article, or trend list. Avoid repeating these recent titles or their central thesis: ${recent_titles:-none}. Date context: $day"
@@ -98,15 +125,20 @@ jobs:
               "Personal engineering philosophy: lessons learned building production systems, hard-won lessons, or opinions on tradeoffs"
               "Hiring and interviewing: what strong backend engineers demonstrate, how teams evaluate system design skills, or interview preparation insights"
             )
-            # LinkedIn-only days are always even day-of-year; day/2-1 walks the
-            # pool sequentially instead of skipping every other entry.
-            pillar_index=$(( ((10#$day_of_year / 2) - 1) % ${#li_pillars[@]} ))
+            # One LinkedIn-only post a day: walk the pool in order.
+            pillar_index=$(( (10#$day_of_year - 1) % ${#li_pillars[@]} ))
             pillar="${li_pillars[$pillar_index]}"
             recent_titles="$(find content/drafts -type f -name '*.json' -mtime -60 -exec jq -r 'select(.type == "linkedin") | .title' {} + 2>/dev/null | head -20 | tr '\n' '; ' || true)"
             topic="Write about this theme: $pillar. Avoid repeating these recent post topics: ${recent_titles:-none}. Date context: $day"
           fi
 
-          output="content/drafts/$day.json"
+          # The blog keeps the plain date name; the LinkedIn-only bundle gets a
+          # suffix so both of a day's bundles and image folders can coexist.
+          name="$day"
+          if [ "$kind" = "linkedin" ]; then
+            name="$day-linkedin"
+          fi
+          output="content/drafts/$name.json"
           cd backend
           for attempt in 1 2 3; do
             if go run ./cmd/content generate --topic "$topic" --type "$kind" --output "../$output"; then
@@ -124,28 +156,31 @@ jobs:
           # Draw the cover card and render the Mermaid diagrams. Images are
           # committed with the draft and served from main once it is merged.
           go run ./cmd/content render --file "../$output" \
-            --images-dir "content/images/$day" \
+            --images-dir "content/images/$name" \
             --base-url "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main"
           echo "day=$day" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           echo "output=$output" >> "$GITHUB_OUTPUT"
 
       - name: Open review pull request
+        if: steps.queue.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DAY: ${{ steps.draft.outputs.day }}
           KIND: ${{ steps.draft.outputs.kind }}
+          NAME: ${{ steps.draft.outputs.name }}
           OUTPUT: ${{ steps.draft.outputs.output }}
         run: |
           set -euo pipefail
-          branch="content/draft-$DAY-${GITHUB_RUN_ID}"
+          branch="content/draft-$NAME-${GITHUB_RUN_ID}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add "$OUTPUT" "content/images/$DAY"
+          git add "$OUTPUT" "content/images/$NAME"
           git commit -m "content: add daily $KIND draft for $DAY"
           git push --set-upstream origin "$branch"
-          release="Content - Timed Release merges the oldest open draft once a day at the best posting slot; add the \`hold\` label to keep this one back, or edit the bundle on this branch before then. Images are under content/images/$DAY."
+          release="Content - Timed Release merges the oldest open $KIND draft once a day in the $KIND slot; add the \`hold\` label to keep this one back, or edit the bundle on this branch before then. Images are under content/images/$NAME."
           if [ "$KIND" = "linkedin" ]; then
             body="LinkedIn-only bundle with its image card. It has no article and is never published to DEV. Merging this PR approves it and posts it to LinkedIn right away. $release"
           else
