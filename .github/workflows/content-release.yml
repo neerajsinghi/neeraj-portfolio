@@ -1,33 +1,40 @@
 name: Content - Timed Release
 
-# Merges one open content draft a day at the slot with the best LinkedIn reach,
-# then publishes it. Oldest draft first, so a backlog drains one post per day;
-# once it is empty the draft generated that morning goes out the same day.
+# Merges one open content draft per slot and publishes it. Two slots a day:
 #
-# Slot: weekday mid-morning in the audience's timezone is the most consistent
-# window across the 2026 posting-time studies (Tue-Thu strongest). 04:20 UTC is
-# 09:50 IST, and GitHub usually starts scheduled runs a few minutes late, so
-# posts land around 10:00 IST. Change the cron to move the slot.
+#   04:20 UTC (~10:00 IST)  the oldest blog draft      -> site, DEV, LinkedIn
+#   12:50 UTC (~18:30 IST)  the oldest LinkedIn-only draft -> LinkedIn
+#
+# Mid-morning and early evening in the audience's timezone are the two
+# high-reach LinkedIn windows in the 2026 posting-time studies, and keeping
+# the day's two LinkedIn posts ~8 hours apart stops them competing. GitHub
+# usually starts scheduled runs a few minutes late, hence the :20/:50 crons.
+# To move a slot, change its cron here and in the `kind` expression below.
+#
+# Oldest first, one per kind per day, so a backlog drains a post a day; the
+# draft workflow stops adding to a kind's queue until it is empty.
 #
 # Controls:
 #   - repository variable CONTENT_AUTO_RELEASE=false pauses the schedule
 #   - label a draft PR `hold` to keep it out of the queue
-#   - run manually with a PR number to release a specific draft
+#   - run manually with a kind or a PR number to release right now
 
 on:
   schedule:
     - cron: "20 4 * * *"
+    - cron: "50 12 * * *"
   workflow_dispatch:
     inputs:
+      kind:
+        description: "Release the oldest draft of this kind"
+        required: false
+        default: "any"
+        type: choice
+        options: ["any", "blog", "linkedin"]
       pr:
         description: "Release this draft PR number instead of the oldest one"
         required: false
         type: string
-      force:
-        description: "Release even if a draft was already released today"
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
   group: content-release
@@ -47,27 +54,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           INPUT_PR: ${{ inputs.pr }}
-          FORCE: ${{ inputs.force }}
+          KIND: ${{ github.event_name != 'schedule' && inputs.kind || (github.event.schedule == '20 4 * * *' && 'blog' || 'linkedin') }}
           RELEASE_TZ: ${{ vars.CONTENT_RELEASE_TZ || 'Asia/Kolkata' }}
         run: |
           set -euo pipefail
 
-          # One post a day: a second post within hours splits reach with the first.
-          if [[ "$FORCE" != "true" ]]; then
+          # One post per kind per day on the schedule. Manual runs are a
+          # deliberate extra release and skip this check.
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
             today="$(TZ="$RELEASE_TZ" date +%F)"
             since="$(date -u -d '2 days ago' +%F)"
-            released_today=0
             while read -r merged_at; do
               [[ -z "$merged_at" ]] && continue
               if [[ "$(TZ="$RELEASE_TZ" date -d "$merged_at" +%F)" == "$today" ]]; then
-                released_today=$((released_today + 1))
+                echo "A $KIND draft was already released on $today ($RELEASE_TZ); nothing to do."
+                exit 0
               fi
-            done < <(gh pr list --state merged --base main --search "merged:>=$since" --limit 100 --json headRefName,mergedAt \
-              --jq '.[] | select(.headRefName | startswith("content/draft-")) | .mergedAt')
-            if (( released_today > 0 )); then
-              echo "A content draft was already released on $today ($RELEASE_TZ); nothing to do."
-              exit 0
-            fi
+            done < <(gh pr list --state merged --base main --search "merged:>=$since" --limit 100 --json headRefName,mergedAt,title \
+              --jq ".[] | select(.headRefName | startswith(\"content/draft-\")) | select(.title | contains(\"($KIND)\")) | .mergedAt")
           fi
 
           if [[ -n "$INPUT_PR" ]]; then
@@ -91,7 +95,7 @@ jobs:
           fi
 
           for number in "${candidates[@]}"; do
-            info="$(gh pr view "$number" --json state,headRefName,isCrossRepository,mergeable,files,title)"
+            info="$(gh pr view "$number" --json state,headRefName,headRefOid,isCrossRepository,mergeable,files,title)"
             title="$(jq -r '.title' <<<"$info")"
             if [[ "$(jq -r '.state' <<<"$info")" != "OPEN" \
                || "$(jq -r '.isCrossRepository' <<<"$info")" != "false" \
@@ -115,6 +119,16 @@ jobs:
               echo "::warning::Skipping #$number: expected exactly one bundle plus images (unexpected: ${unexpected:-none}, bundles: ${#bundles[@]})."
               continue
             fi
+
+            # The bundle itself says what it is; a missing type is a blog.
+            bundle_kind="$(gh api "repos/$GH_REPO/contents/${bundles[0]}?ref=$(jq -r '.headRefOid' <<<"$info")" --jq '.content' | base64 -d | jq -r '.type // "blog"')"
+            if [[ "$bundle_kind" != "blog" && "$bundle_kind" != "linkedin" ]]; then
+              echo "::warning::Skipping #$number: unknown bundle type '$bundle_kind'."
+              continue
+            fi
+            if [[ "$KIND" != "any" && -z "$INPUT_PR" && "$bundle_kind" != "$KIND" ]]; then
+              continue
+            fi
             if [[ "$(jq -r '.mergeable' <<<"$info")" == "CONFLICTING" ]]; then
               echo "::warning::Skipping #$number: merge conflict."
               continue
@@ -125,13 +139,13 @@ jobs:
             # workflows, so start the import/publish chain explicitly.
             gh workflow run content-import.yml --ref main -f "file=${bundles[0]}" -f publish=true
             {
-              echo "### Released #$number"
+              echo "### Released #$number ($bundle_kind)"
               echo "$title"
               echo
               echo "Bundle: \`${bundles[0]}\` — publishing continues in **Content - Import Approved Draft**."
-              echo "Drafts still queued: $(( ${#candidates[@]} - 1 ))"
+              echo "Open drafts of all kinds still queued: $(( ${#candidates[@]} - 1 ))"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           done
 
-          echo "::warning::No releasable content draft found."
+          echo "No releasable $KIND draft is waiting."
