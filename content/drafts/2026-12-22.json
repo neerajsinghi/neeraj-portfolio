@@ -1,0 +1,16 @@
+{
+  "title": "Incident Postmortems That Actually Build Culture",
+  "slug": "incident-postmortems-that-build-culture",
+  "description": "Explores how engineering teams can run postmortems that create genuine learning rather than blame or theater.",
+  "tags": [
+    "engineering culture",
+    "incident management",
+    "postmortems",
+    "backend engineering"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "The postmortem is one of the most valuable rituals in engineering — and one of the most consistently wasted.\n\nMost teams run them reactively. Something breaks badly enough that someone schedules a meeting. People walk in defensive. Someone quietly edits the timeline to make their service look less involved. Action items get logged and forgotten. Three months later, a nearly identical incident happens.\n\nWhat actually makes postmortems useful isn't the template or the tool. It's whether the team treats the conversation as a genuine learning artifact or as a liability exercise.\n\nA few patterns that shift the dynamic:\n\n— Write the timeline collaboratively, not in advance by whoever was on-call. Memory is reconstructed. Shared reconstruction is more accurate and less political.\n\n— Separate \"what happened\" from \"what should change.\" Teams that collapse these two conversations end up defending decisions instead of examining systems.\n\n— Track action items the same way you track production bugs. Not in a doc that lives in a folder nobody opens. If it's not on a board with an owner and a deadline, it's aspirational, not actionable.\n\n— Revisit closed postmortems quarterly. Patterns across incidents are more instructive than any single event.\n\nThe cultures that do this well share one trait: psychological safety isn't something they talk about — it's something visible in how the postmortem conversation actually runs. People say what they observed. Nobody edits themselves for optics.\n\nSenior engineers have real leverage here. Not through process mandates, but through modeling. How you show up in the first ten minutes of a postmortem sets the tone for how honest the rest of the room allows itself to be.\n\nWhat's one thing your team does — or avoids — that shapes how useful your postmortems actually are?",
+  "social_post": "The postmortem is one of engineering's most valuable rituals — and most consistently wasted. It's not the template that matters. It's whether the room treats it as learning or liability management. Senior engineers set that tone.",
+  "created_at": "2026-12-22T02:34:25Z",
+  "type": "linkedin"
+}
