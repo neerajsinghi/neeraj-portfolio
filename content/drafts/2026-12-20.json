@@ -1,0 +1,16 @@
+{
+  "title": "Backend \u0026 Cloud Engineering Shifts – End of 2026",
+  "slug": "backend-cloud-engineering-shifts-end-2026",
+  "description": "Industry commentary on notable backend, cloud, and Go ecosystem trends closing out 2026",
+  "tags": [
+    "backend",
+    "cloud",
+    "Go",
+    "engineering"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "A few things I'm watching closely as 2026 closes out — worth flagging for backend and cloud engineers thinking about where to invest attention in the new year.\n\n**WebAssembly in backend runtimes is no longer a niche conversation.** WASM component model adoption is quietly crossing into production use cases — plugin systems, sandboxed execution, and multi-language service boundaries. Go's WASM support has matured enough that it's worth re-evaluating if you dismissed it a year ago.\n\n**The eBPF tooling layer keeps expanding.** Observability, networking, and security tooling built on eBPF is becoming a default assumption in serious cloud-native stacks, not a differentiator. If your team is still treating it as advanced or optional, that gap will show up in platform conversations with more experienced infrastructure engineers.\n\n**AI inference is now a backend infrastructure problem.** Not an ML problem. Latency budgets, batching strategies, caching inference results, managing model versions in production — these are backend concerns now. The engineers navigating this well aren't ML specialists. They're distributed systems engineers who learned enough about inference workloads to design around them sensibly.\n\n**Go's continued stability is a quiet competitive advantage.** While other ecosystems are chasing async runtimes and language-level concurrency rewrites, Go's model remains straightforward and battle-tested. That consistency has value at scale that gets underappreciated in trend-driven conversations.\n\nNone of these are predictions. They're patterns I see surfacing in the work, in hiring conversations, and in what teams are actually debating in design reviews right now.\n\nWhat's the shift you're watching most closely heading into 2027?",
+  "social_post": "Closing out 2026: WASM in backends is real now. eBPF is a default, not a differentiator. AI inference is a backend infrastructure problem. And Go's stability remains underrated. What shift are you watching heading into 2027?",
+  "created_at": "2026-12-20T02:33:16Z",
+  "type": "linkedin"
+}
