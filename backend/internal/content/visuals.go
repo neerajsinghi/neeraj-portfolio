@@ -27,6 +27,8 @@ const (
 	coverWidth  = 1200
 	coverHeight = 630
 	coverMargin = 80
+	// coverFooterGap is the least space kept between the byline and the tags.
+	coverFooterGap = 48
 )
 
 var (
@@ -194,8 +196,11 @@ func CoverPNG(headline, kicker string, tags []string) ([]byte, error) {
 	}
 	defer small.Close()
 	drawText(canvas, small, coverTeal, coverMargin, 120, kicker)
-	drawText(canvas, small, coverMuted, coverMargin, coverHeight-70, "Neeraj Singhi  ·  neerajsinghi.com")
-	if label := tagLine(tags); label != "" {
+	const byline = "Neeraj Singhi  ·  neerajsinghi.com"
+	drawText(canvas, small, coverMuted, coverMargin, coverHeight-70, byline)
+	// Tags sit right-aligned on the byline's row and must stop short of it.
+	room := coverWidth - 2*coverMargin - font.MeasureString(small, byline).Ceil() - coverFooterGap
+	if label := tagLine(small, tags, room); label != "" {
 		width := font.MeasureString(small, label).Ceil()
 		drawText(canvas, small, coverAmber, coverWidth-coverMargin-width, coverHeight-70, label)
 	}
@@ -261,7 +266,9 @@ func wrapText(face font.Face, text string, maxWidth int) []string {
 	return lines
 }
 
-func tagLine(tags []string) string {
+// tagLine joins up to three hashtags and drops trailing ones until the line
+// fits maxWidth, so long tags never run into the byline beside them.
+func tagLine(face font.Face, tags []string, maxWidth int) string {
 	parts := make([]string, 0, 3)
 	for _, tag := range tags {
 		tag = strings.TrimSpace(strings.ToLower(tag))
@@ -270,7 +277,14 @@ func tagLine(tags []string) string {
 		}
 		parts = append(parts, "#"+strings.ReplaceAll(tag, " ", ""))
 	}
-	return strings.Join(parts, "  ")
+	for len(parts) > 0 {
+		label := strings.Join(parts, "  ")
+		if font.MeasureString(face, label).Ceil() <= maxWidth {
+			return label
+		}
+		parts = parts[:len(parts)-1]
+	}
+	return ""
 }
 
 func blend(from, to color.RGBA, ratio float64) color.RGBA {

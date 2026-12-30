@@ -9,6 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gomono"
+	"golang.org/x/image/font/opentype"
 )
 
 const blogWithDiagrams = `{"title":"Reliable Go Services","slug":"reliable-go-services","description":"A practical guide to reliability patterns for production Go services and the tradeoffs behind them.","tags":["go","backend"],"article_markdown":"# Reliable Go Services\n\nThis article body is intentionally longer than one hundred characters so ParseBundle accepts it.\n\n{{DIAGRAM:request-flow}}\n\nMore prose.\n\n{{DIAGRAM:ghost}}\n\nEnd.","linkedin_post":"Guide {{CANONICAL_URL}}","social_post":"Guide {{CANONICAL_URL}}","diagrams":[{"id":"request-flow","alt":"Request flow","mermaid":"flowchart LR\n A-->B"},{"id":"unplaced","alt":"x","mermaid":"flowchart LR\n A-->B"},{"id":"Bad ID","alt":"x","mermaid":"flowchart LR\n A-->B"}]}`
@@ -106,5 +110,33 @@ func TestParseBundleKeepsArticleLinkOutOfLinkedInPost(t *testing.T) {
 func TestCoverPNGHandlesVeryLongHeadline(t *testing.T) {
 	if _, err := CoverPNG(strings.Repeat("Backpressure and overshoot ", 20), "ENGINEERING BLOG", []string{"go", "aws", "sqs", "ecs"}); err != nil {
 		t.Fatalf("CoverPNG() error = %v", err)
+	}
+}
+
+func TestTagLineDropsTagsThatDoNotFit(t *testing.T) {
+	mono, err := opentype.Parse(gomono.TTF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	face, err := newFace(mono, 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer face.Close()
+
+	tags := []string{"Engineering Culture", "incident management", "postmortems", "ignored"}
+	if got, want := tagLine(face, tags, 2000), "#engineeringculture  #incidentmanagement  #postmortems"; got != want {
+		t.Fatalf("tagLine() with room = %q, want %q", got, want)
+	}
+	const room = 480
+	got := tagLine(face, tags, room)
+	if got != "#engineeringculture" {
+		t.Fatalf("tagLine() without room = %q, want the first tag only", got)
+	}
+	if width := font.MeasureString(face, got).Ceil(); width > room {
+		t.Fatalf("tagLine() is %dpx wide, over the %dpx limit", width, room)
+	}
+	if got := tagLine(face, tags, 50); got != "" {
+		t.Fatalf("tagLine() with no room = %q, want empty", got)
 	}
 }
