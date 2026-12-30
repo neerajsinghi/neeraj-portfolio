@@ -2,8 +2,9 @@ name: Content - Comment Replies
 
 # Looks for reader comments that have no answer yet on recent DEV articles and
 # LinkedIn posts, drafts a reply to each, and opens a pull request with the
-# batch. Nothing is posted here: merging that pull request is the approval,
-# and Content - Post Replies does the posting.
+# batch. A reader's reply to another reader gets no draft. Nothing is posted
+# here: merging that pull request is the approval, and Content - Post Replies
+# does the posting.
 #
 # While a reply pull request is open, new comments are added to it instead of
 # opening a second one. Closing a reply pull request without merging declines

@@ -4,6 +4,12 @@ Reply batches drafted by **Content - Comment Replies**. Each file lists reader
 comments on DEV articles and LinkedIn posts that have no answer yet, with a
 drafted reply for each.
 
+Only comments addressed to you are listed: comments on the post itself and
+replies to your own comments. A reader replying to another reader is their
+conversation and gets no draft, unless the reply mentions you on DEV. LinkedIn
+does not say which comment a reply answers, so in a thread you have not joined
+the draft answers the top comment and the replies under it are left alone.
+
 A batch arrives as a pull request. Before merging:
 
 - edit any `reply` text on the branch;

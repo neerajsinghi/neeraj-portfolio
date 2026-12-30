@@ -209,3 +209,54 @@ func TestKnownMergesDirectoriesAndIgnoresMissingOnes(t *testing.T) {
 		t.Fatalf("Known() with no directories = %v, %v", known, err)
 	}
 }
+
+func TestCollectDEVLeavesReaderToReaderReplies(t *testing.T) {
+	var tree []devComment
+	raw := `[
+		{"id_code":"top","body_html":"<p>Question for the author</p>","user":{"username":"ann"},"children":[
+			{"id_code":"r2r","body_html":"<p>I think Ann means the cache</p>","user":{"username":"bob"},"children":[
+				{"id_code":"r2r2","body_html":"<p>Yes, exactly</p>","user":{"username":"ann"},"children":[]}]},
+			{"id_code":"mention","body_html":"<p><a href=\"https://dev.to/neeraj\">@Neeraj</a> did you measure this?</p>","user":{"username":"cat"},"children":[]},
+			{"id_code":"othername","body_html":"<p>@neeraj_fan agreed</p>","user":{"username":"dan"},"children":[]}]},
+		{"id_code":"mine","body_html":"<p>A note from me</p>","user":{"username":"neeraj"},"children":[
+			{"id_code":"tome","body_html":"<p>Reply to the author</p>","user":{"username":"eve"},"children":[
+				{"id_code":"aside","body_html":"<p>Eve, see the docs</p>","user":{"username":"bob"},"children":[]}]}]},
+		{"id_code":"gone","body_html":"","user":{"username":""},"children":[
+			{"id_code":"orphan","body_html":"<p>Reply to a deleted comment</p>","user":{"username":"fay"},"children":[]}]}]`
+	if err := json.Unmarshal([]byte(raw), &tree); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	collectDEV(tree, "", "neeraj", func(comment devComment) { got = append(got, comment.IDCode) })
+	want := "top,mention,tome,orphan"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("pending = %v, want %s", got, want)
+	}
+}
+
+func TestPendingLinkedInAnswersTheTopCommentOfAThreadTheAuthorHasNotJoined(t *testing.T) {
+	const thread = "urn:li:comment:(urn:li:activity:9,40)"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/socialActions/"), "/comments") {
+		case post:
+			fmt.Fprintf(writer, `{"elements":[{"actor":"urn:li:person:a","commentUrn":%q,"object":"urn:li:activity:9","message":{"text":"Does this hold under load?"},"created":{"time":1},"commentsSummary":{"aggregatedTotalComments":2}}]}`, thread)
+		case thread:
+			fmt.Fprint(writer, `{"elements":[
+				{"actor":"urn:li:person:b","commentUrn":"urn:li:comment:(urn:li:activity:9,41)","message":{"text":"It did for us"},"created":{"time":2}},
+				{"actor":"urn:li:person:a","commentUrn":"urn:li:comment:(urn:li:activity:9,42)","message":{"text":"Good to know"},"created":{"time":3}}]}`)
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.Client())
+	client.LinkedInBase = server.URL
+
+	pending, err := client.PendingLinkedIn(context.Background(), LinkedInAuth{Token: "t", AuthorURN: me, Version: "202601"}, []Post{{URN: post}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].CommentID != thread || pending[0].Comment != "Does this hold under load?" {
+		t.Fatalf("want the top-level comment only, got %+v", pending)
+	}
+}
