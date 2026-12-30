@@ -49,13 +49,17 @@ Rotate across these areas while selecting a different thesis within each pillar:
 
 ## Quality Gate
 
-- The title makes a specific promise and avoids clickbait.
+- The title makes one specific promise in 70 characters or fewer and avoids clickbait. It is not shaped like "Topic: A, B, and the C Problem" and does not end in "Problem", "Trap", "Boundary", or "Tradeoff"; consecutive posts do not share a title shape.
+- The article body does not repeat the title as a `#` heading; the site and DEV render the title themselves.
 - The article has one defensible thesis, concrete examples, and meaningful tradeoffs.
 - Claims about Neeraj are supported by repository profile or knowledge-base facts.
 - Time-sensitive factual claims have primary sources.
 - Code is coherent and does not expose credentials or unsafe defaults.
 - The conclusion adds a decision framework or next action instead of repeating the introduction.
-- The description is useful in search results; tags are relevant and no more than four.
+- The article ends with one specific question to the reader about the central tradeoff, answerable from production experience. Reply to the comments it draws; unanswered comments waste the question.
+- The description is useful in search results.
+- Tags: no more than four. `go` when the article has Go code, then the specific technologies or topics readers follow (`kafka`, `redis`, `kubernetes`, `aws`, `security`, `distributedsystems`, `llm`), and at most one broad tag from `backend`, `architecture`, `performance`, `programming`.
+- The bundle has a rendered cover. DEV falls back to the site's Open Graph card when a post has none.
 - Each diagram shows something the prose depends on (a flow, architecture, or state machine), is laid out top-to-bottom, and has accurate alt text.
 - LinkedIn copy is useful without requiring the click and stays below 2,500 characters.
 - Social copy stays below 280 characters.

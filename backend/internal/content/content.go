@@ -125,6 +125,20 @@ func DiagramPlaceholder(id string) string {
 	return "{{DIAGRAM:" + id + "}}"
 }
 
+// StripLeadingTitle drops a level-one heading that opens the article. The
+// site and DEV both render the bundle title themselves, so a leading "# Title"
+// shows the title twice and repeats it in search snippets.
+func StripLeadingTitle(article string) string {
+	trimmed := strings.TrimLeft(article, " \t\r\n")
+	if !strings.HasPrefix(trimmed, "# ") {
+		return article
+	}
+	if newline := strings.IndexByte(trimmed, '\n'); newline >= 0 {
+		return strings.TrimLeft(trimmed[newline+1:], " \t\r\n")
+	}
+	return ""
+}
+
 // StripDiagramPlaceholders removes placeholders that have no matching diagram
 // so an unrendered token never reaches a published article.
 func StripDiagramPlaceholders(article string, keep map[string]bool) string {
@@ -183,7 +197,11 @@ Editorial requirements:
 - Favor system design, Go internals and language concepts, concurrency, networking, storage, caching, reliability, security, observability, APIs, distributed systems, and modern backend infrastructure.
 - Cover AI only when the main problem is backend architecture, retrieval, tool execution, data flow, reliability, evaluation, security, or cost control.
 - Avoid frontend tutorials, beginner syntax walkthroughs, career advice, vague trend summaries, and listicles about tools.
-- Include at least one concrete architecture, request flow, algorithm, or coherent Go example and end with a practical decision framework.
+- Include at least one concrete architecture, request flow, algorithm, or coherent Go example and close with a practical decision framework.
+- Title: at most 70 characters, one concrete promise a reader would search for or click, such as a question, a "why"/"how" statement, or a named failure. Never use the shape "Topic: A, B, and the C Problem", never a colon followed by a list, and do not end with "Problem", "Trap", "Boundary", or "Tradeoff".
+- Tags: lowercase letters and digits only. Use "go" when the article contains Go code, then the specific technologies or topics a reader follows (for example kafka, redis, postgres, kubernetes, aws, grpc, security, observability, distributedsystems, llm). Use at most one broad tag from backend, architecture, performance, programming.
+- Do not repeat the title as a heading: article_markdown starts with the opening paragraph and uses ## for sections.
+- End article_markdown with one short, specific question to the reader about how they handle the article's central tradeoff in production, as its own final paragraph after the decision framework. It must be answerable from experience, not "What do you think?".
 - Include 1 or 2 diagrams that carry real information: an architecture, request flow, state machine, or sequence the prose depends on. Write each as Mermaid source in "diagrams" and put its placeholder {{DIAGRAM:<id>}} alone on its own line in article_markdown where the diagram belongs, after the paragraph that introduces it.
 - linkedin_post is a short teaser, not a summary of the whole article: 500-900 characters of plain text. Line one is the article's sharpest specific claim. Then two or three short lines, each one concrete thing a reader will learn. End with the line "Full write-up in the comments." No Markdown, asterisks, backticks, bullet symbols, hashtags, emoji, or URL, and do not open with "In my latest article".
 - hashtags: exactly three widely followed LinkedIn hashtags for the topic, single words without the # sign (for example golang, backend, distributedsystems).
@@ -268,7 +286,7 @@ func ParseBundle(raw string) (Bundle, error) {
 	bundle.Title = strings.TrimSpace(bundle.Title)
 	bundle.Slug = strings.TrimSpace(bundle.Slug)
 	bundle.Description = strings.TrimSpace(bundle.Description)
-	bundle.Article = strings.TrimSpace(bundle.Article)
+	bundle.Article = strings.TrimSpace(StripLeadingTitle(bundle.Article))
 	bundle.LinkedIn = strings.TrimSpace(bundle.LinkedIn)
 	bundle.Social = strings.TrimSpace(bundle.Social)
 	if bundle.Title == "" || bundle.Slug == "" || bundle.Description == "" || bundle.Article == "" || bundle.LinkedIn == "" || bundle.Social == "" {
