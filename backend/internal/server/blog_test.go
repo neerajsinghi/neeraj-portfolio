@@ -37,10 +37,13 @@ type fakeBlogStore struct {
 
 type fakeExternalPublisher struct {
 	platforms []string
+	// devDisclosures is the AI disclosure of each bundle sent to DEV.
+	devDisclosures []string
 }
 
-func (fake *fakeExternalPublisher) PublishDEV(context.Context, content.Bundle, string, bool) (publisher.Result, error) {
+func (fake *fakeExternalPublisher) PublishDEV(_ context.Context, bundle content.Bundle, _ string, _ bool) (publisher.Result, error) {
 	fake.platforms = append(fake.platforms, "devto")
+	fake.devDisclosures = append(fake.devDisclosures, bundle.AIDisclosure)
 	return publisher.Result{Platform: "devto", URL: "https://dev.to/example"}, nil
 }
 
@@ -284,5 +287,66 @@ func TestScheduledPublishRetriesPendingDestinations(t *testing.T) {
 	scheduledPublishHandler(store, client, "publish-secret")(response, request)
 	if len(client.platforms) != 1 || client.platforms[0] != "linkedin" {
 		t.Fatalf("platforms = %v, want [linkedin]", client.platforms)
+	}
+}
+
+const disclosureArticle = "This article body is intentionally longer than one hundred characters so the imported blog input satisfies validation and remains editable."
+
+func TestContentImportKeepsAIDisclosure(t *testing.T) {
+	store := &fakeBlogStore{}
+	body := `{"title":"Production Go Timeouts","slug":"production-go-timeouts","description":"A detailed guide to timeout budgets in production Go services.","tags":["go"],"ai_disclosure":"some_ai","article_markdown":"` + disclosureArticle + `"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/internal/content/import", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer import-secret")
+	response := httptest.NewRecorder()
+
+	contentImportHandler(store, "import-secret")(response, request)
+
+	if response.Code != http.StatusCreated || store.created.AIDisclosure != "some_ai" {
+		t.Fatalf("status = %d, imported ai_disclosure = %q; body = %s", response.Code, store.created.AIDisclosure, response.Body.String())
+	}
+}
+
+func TestExternalPublishSendsAIDisclosureToDEV(t *testing.T) {
+	admin := fakeAuthenticator{principal: blog.Principal{Roles: map[blog.Role]bool{blog.RoleAdmin: true}}}
+	publish := func(disclosure string) (*fakeExternalPublisher, *httptest.ResponseRecorder) {
+		body := `{"title":"Production Go Timeouts","slug":"production-go-timeouts","description":"A detailed guide to timeout budgets in production Go services.","tags":["go"],"article_markdown":"Article body",` + disclosure + `"platforms":["devto"]}`
+		client := &fakeExternalPublisher{}
+		response := httptest.NewRecorder()
+		adminExternalPublishHandler(client, admin)(response, httptest.NewRequest(http.MethodPost, "/api/admin/publish", strings.NewReader(body)))
+		return client, response
+	}
+
+	for disclosure, want := range map[string]string{
+		`"ai_disclosure":"no_ai",`: "no_ai",
+		// A post that states no level still goes out disclosed.
+		``: content.DefaultAIDisclosure,
+	} {
+		client, response := publish(disclosure)
+		if response.Code != http.StatusOK || len(client.devDisclosures) != 1 || client.devDisclosures[0] != want {
+			t.Fatalf("%q: status = %d, DEV disclosures = %v, want [%s]; body = %s", disclosure, response.Code, client.devDisclosures, want, response.Body.String())
+		}
+	}
+
+	client, response := publish(`"ai_disclosure":"mostly human",`)
+	if response.Code != http.StatusBadRequest || len(client.platforms) != 0 {
+		t.Fatalf("unknown level: status = %d, platforms = %v, want 400 and nothing published", response.Code, client.platforms)
+	}
+}
+
+func TestScheduledPublishSendsAIDisclosureToDEV(t *testing.T) {
+	store := &fakeBlogStore{pendingPosts: []blog.Post{
+		{ID: "a", Slug: "written-by-hand", Tags: []string{"go"}, PublishToDevTo: true, AIDisclosure: "no_ai"},
+		{ID: "b", Slug: "stored-before-the-field", Tags: []string{"go"}, PublishToDevTo: true},
+	}}
+	client := &fakeExternalPublisher{}
+	request := httptest.NewRequest(http.MethodPost, "/api/internal/scheduled-publish", nil)
+	request.Header.Set("Authorization", "Bearer publish-secret")
+	response := httptest.NewRecorder()
+
+	scheduledPublishHandler(store, client, "publish-secret")(response, request)
+
+	want := []string{"no_ai", content.DefaultAIDisclosure}
+	if response.Code != http.StatusOK || strings.Join(client.devDisclosures, ",") != strings.Join(want, ",") {
+		t.Fatalf("status = %d, DEV disclosures = %v, want %v; body = %s", response.Code, client.devDisclosures, want, response.Body.String())
 	}
 }

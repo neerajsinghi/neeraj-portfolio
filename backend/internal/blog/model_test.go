@@ -71,3 +71,23 @@ func TestWriteInputNormalizesTags(t *testing.T) {
 		t.Fatalf("default status = %q", input.Status)
 	}
 }
+
+func TestWriteInputValidatesAIDisclosure(t *testing.T) {
+	valid := func(disclosure string) WriteInput {
+		return WriteInput{
+			Slug: "reliable-go-services", Title: "Reliable Go Services",
+			Description:     "A practical guide to building reliable Go services in production.",
+			ContentMarkdown: strings.Repeat("content ", 20), AIDisclosure: disclosure,
+		}
+	}
+	for given, want := range map[string]string{"": "", " Some_AI ": "some_ai", "no_ai": "no_ai", "fully_autonomous": "fully_autonomous"} {
+		input := valid(given)
+		if err := input.NormalizeAndValidate(); err != nil || input.AIDisclosure != want {
+			t.Fatalf("NormalizeAndValidate(%q) = %q, %v; want %q", given, input.AIDisclosure, err, want)
+		}
+	}
+	input := valid("mostly human")
+	if err := input.NormalizeAndValidate(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("NormalizeAndValidate() error = %v, want ErrInvalid", err)
+	}
+}

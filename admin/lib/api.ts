@@ -1,5 +1,13 @@
 export type Status = "draft" | "scheduled" | "published" | "archived";
 
+// How much AI was involved in writing a post, in DEV's terms. DEV shows it on
+// the article.
+export type AIDisclosure = "no_ai" | "some_ai" | "fully_autonomous";
+
+// What a post is sent to DEV as when it states no level; the backend applies
+// the same default.
+export const defaultAIDisclosure: AIDisclosure = "some_ai";
+
 export type BlogPost = {
   id: string;
   slug: string;
@@ -16,6 +24,7 @@ export type BlogPost = {
   published_at?: string;
   publish_devto?: boolean;
   publish_linkedin?: boolean;
+  ai_disclosure?: AIDisclosure;
   devto_url?: string;
   devto_published_at?: string;
   linkedin_url?: string;
@@ -27,6 +36,7 @@ export type BlogInput = Pick<BlogPost, "slug" | "title" | "description" | "conte
   scheduled_at?: string;
   publish_devto?: boolean;
   publish_linkedin?: boolean;
+  ai_disclosure?: AIDisclosure;
 };
 
 const apiBase = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8080";
@@ -68,6 +78,7 @@ export type PublishResult = {
   platform: ExternalPlatform;
   id?: string;
   url?: string;
+  warning?: string;
 };
 
 export async function publishExternally(token: string, input: BlogInput, platforms: ExternalPlatform[]) {
@@ -82,6 +93,7 @@ export async function publishExternally(token: string, input: BlogInput, platfor
       social_post: input.social_post || "",
       tags: input.tags,
       canonical_url: `https://neerajsinghi.com/blogs/${input.slug}`,
+      ai_disclosure: input.ai_disclosure || defaultAIDisclosure,
       platforms,
     }),
   });
