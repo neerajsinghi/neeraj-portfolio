@@ -66,7 +66,7 @@ func linkedInImageBundle() content.Bundle {
 	}
 }
 
-func TestPublishLinkedInUploadsImagesAndAttachesThem(t *testing.T) {
+func TestPublishLinkedInAttachesOnlyTheCover(t *testing.T) {
 	var postBody string
 	uploads := 0
 	client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
@@ -97,11 +97,110 @@ func TestPublishLinkedInUploadsImagesAndAttachesThem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PublishLinkedIn() error = %v", err)
 	}
-	if uploads != 2 || result.Images != 2 || result.Warning != "" {
+	if uploads != 1 || result.Images != 1 || result.Warning != "" {
 		t.Fatalf("uploads = %d, result = %#v", uploads, result)
 	}
-	if !strings.Contains(postBody, `"multiImage"`) || !strings.Contains(postBody, `"altText":"Cover"`) {
-		t.Fatalf("post body missing images: %s", postBody)
+	if !strings.Contains(postBody, `"media":{"altText":"Cover","id":"urn:li:image:1"}`) || strings.Contains(postBody, "multiImage") {
+		t.Fatalf("post body should carry exactly the cover: %s", postBody)
+	}
+}
+
+// linkedInAPI fakes LinkedIn for text posts and records what was sent.
+type linkedInAPI struct {
+	t             *testing.T
+	commentStatus int
+	post, comment string
+	update        string
+}
+
+func (api *linkedInAPI) client() *Client {
+	return NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(request.Body)
+		var body struct {
+			Commentary string `json:"commentary"`
+			Message    struct {
+				Text string `json:"text"`
+			} `json:"message"`
+			Patch struct {
+				Set struct {
+					Commentary string `json:"commentary"`
+				} `json:"$set"`
+			} `json:"patch"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			api.t.Fatalf("decode %s: %v", request.URL, err)
+		}
+		header := make(http.Header)
+		header.Set("x-restli-id", "urn:li:share:9")
+		status := http.StatusCreated
+		switch {
+		case strings.HasSuffix(request.URL.Path, "/comments"):
+			if !strings.Contains(request.URL.EscapedPath(), "urn%3Ali%3Ashare%3A9") {
+				api.t.Fatalf("comment URL does not encode the post URN: %s", request.URL.EscapedPath())
+			}
+			api.comment = body.Message.Text
+			status = api.commentStatus
+		case request.Header.Get("X-RestLi-Method") == "PARTIAL_UPDATE":
+			api.update = body.Patch.Set.Commentary
+			status = http.StatusNoContent
+		default:
+			api.post = body.Commentary
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{}`)), Header: header}, nil
+	})})
+}
+
+func TestPublishLinkedInStripsMarkdownAndAddsHashtags(t *testing.T) {
+	api := &linkedInAPI{t: t, commentStatus: http.StatusCreated}
+	bundle := content.Bundle{
+		Type:     "linkedin",
+		LinkedIn: "Hook line.\n\n**They stop waiting.** Use `kid` rotation.\n\n- first\n- second",
+		Tags:     []string{"career growth", "Go", "backend engineering", "extra"},
+	}
+	if _, err := api.client().PublishLinkedIn(context.Background(), bundle, "token", "urn:li:person:1", "202607"); err != nil {
+		t.Fatalf("PublishLinkedIn() error = %v", err)
+	}
+	want := "Hook line.\n\nThey stop waiting. Use kid rotation.\n\n• first\n• second\n\n{hashtag|\\#|CareerGrowth} {hashtag|\\#|golang} {hashtag|\\#|BackendEngineering}"
+	if api.post != want {
+		t.Fatalf("commentary mismatch:\n got %q\nwant %q", api.post, want)
+	}
+	if api.comment != "" {
+		t.Fatalf("a LinkedIn-only post must not get a link comment: %q", api.comment)
+	}
+}
+
+func blogLinkBundle() content.Bundle {
+	return content.Bundle{
+		Type: "blog", CanonicalURL: "https://neerajsinghi.com/blogs/x", Hashtags: []string{"golang"},
+		LinkedIn: "Claim.\n\nFull write-up in the comments.\n\nhttps://neerajsinghi.com/blogs/x",
+	}
+}
+
+func TestPublishLinkedInPutsArticleLinkInFirstComment(t *testing.T) {
+	api := &linkedInAPI{t: t, commentStatus: http.StatusCreated}
+	result, err := api.client().PublishLinkedIn(context.Background(), blogLinkBundle(), "token", "urn:li:person:1", "202607")
+	if err != nil {
+		t.Fatalf("PublishLinkedIn() error = %v", err)
+	}
+	if strings.Contains(api.post, "neerajsinghi.com") || !strings.HasSuffix(api.post, `{hashtag|\#|golang}`) {
+		t.Fatalf("post body should carry no link and end with hashtags: %q", api.post)
+	}
+	if api.comment != "Full write-up: https://neerajsinghi.com/blogs/x" || api.update != "" || result.Warning != "" {
+		t.Fatalf("comment = %q, update = %q, warning = %q", api.comment, api.update, result.Warning)
+	}
+}
+
+func TestPublishLinkedInEditsLinkIntoPostWhenCommentIsRefused(t *testing.T) {
+	api := &linkedInAPI{t: t, commentStatus: http.StatusForbidden}
+	result, err := api.client().PublishLinkedIn(context.Background(), blogLinkBundle(), "token", "urn:li:person:1", "202607")
+	if err != nil {
+		t.Fatalf("PublishLinkedIn() error = %v", err)
+	}
+	if !strings.Contains(api.update, "https://neerajsinghi.com/blogs/x") || !strings.HasSuffix(api.update, `{hashtag|\#|golang}`) {
+		t.Fatalf("fallback edit should add the link before the hashtags: %q", api.update)
+	}
+	if !strings.Contains(result.Warning, "placed in the post body") {
+		t.Fatalf("warning = %q", result.Warning)
 	}
 }
 
