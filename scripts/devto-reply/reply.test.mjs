@@ -38,15 +38,25 @@ after(() => {
 // The page DEV serves for a comment, reduced to what the script uses. The
 // reply form is built on click and submits the way DEV's handler does: a
 // fetch to /comments with a JSON body and no AI disclosure in it.
-function commentPage(nodeId, signedIn, formBody) {
+function commentPage(nodeId, signedIn, formBody, liked) {
   return `<!doctype html>
 <body data-user-status="${signedIn ? "logged-in" : "logged-out"}">
   <form id="new_comment"><textarea name="comment[body_markdown]"></textarea></form>
+  <div id="comments-container"></div>
   <div id="comment-node-${nodeId}">
     <p>A reader's comment</p>
+    <button id="button-for-comment-${nodeId}" class="reaction-button${liked ? " reacted" : ""}" type="button" data-comment-id="${nodeId}">Like</button>
     <button class="toggle-reply-form" type="button">Reply</button>
   </div>
   <script>
+    // DEV loads the session's reactions, then marks the page ready.
+    setTimeout(() => (document.getElementById("comments-container").dataset.commentsInitialized = "true"), 50);
+    document.getElementById("button-for-comment-${nodeId}").addEventListener("click", (event) => {
+      const data = new FormData();
+      data.append("reactable_type", "Comment");
+      data.append("reactable_id", event.target.dataset.commentId);
+      fetch("/reactions", { method: "POST", body: data }).catch(() => {});
+    });
     const node = document.getElementById("comment-node-${nodeId}");
     node.querySelector(".toggle-reply-form").addEventListener("click", () => {
       const form = document.createElement("form");
@@ -75,8 +85,14 @@ function commentPage(nodeId, signedIn, formBody) {
 //   submit    (body) => { status, body } for POST /comments, or "hang"
 //   published id_code -> the comment the public API shows for it (else 404)
 //   formBody  "json" (DEV today) or "form" (as if the site changed)
+//   liked     id_codes the author already likes: "shown" if the page marks
+//             them so, "hidden" if it does not
+//   likeStatus  the status POST /reactions answers with (default 200)
 async function fakeDEV(site = {}) {
-  const seen = { submits: [], pages: [], apiKeys: [] };
+  // likes: every press of a like button, as the comment's number and what
+  // DEV did with it. Like DEV, a press on a liked comment takes the like away.
+  const seen = { submits: [], pages: [], apiKeys: [], likes: [] };
+  const liked = new Set(Object.keys(site.liked ?? {}).map((id) => String(parseInt(id, 26))));
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
     const send = (status, body, type = "application/json") => {
@@ -99,7 +115,22 @@ async function fakeDEV(site = {}) {
       seen.pages.push(page[1]);
       const signedIn = (request.headers.cookie ?? "").includes("remember_user_token=valid");
       // DEV numbers the comment's node; its URL carries the same id in base 26.
-      return send(200, commentPage(parseInt(page[1], 26), signedIn, site.formBody ?? "json"), "text/html");
+      const shown = site.liked?.[page[1]] === "shown";
+      return send(200, commentPage(parseInt(page[1], 26), signedIn, site.formBody ?? "json", shown), "text/html");
+    }
+    if (url.pathname === "/reactions" && request.method === "POST") {
+      let raw = "";
+      request.on("data", (chunk) => (raw += chunk));
+      request.on("end", () => {
+        if (site.likeStatus) return send(site.likeStatus, { error: "no" });
+        const id = raw.match(/name="reactable_id"\r\n\r\n(\d+)/)?.[1];
+        const result = liked.has(id) ? "destroy" : "create";
+        if (result === "create") liked.add(id);
+        else liked.delete(id);
+        seen.likes.push({ id, result });
+        return send(200, { result, category: "like" });
+      });
+      return undefined;
     }
     if (url.pathname === "/comments" && request.method === "POST") {
       let raw = "";
@@ -178,6 +209,55 @@ browserTest("posts the reply, with the AI disclosure added to DEV's own request"
   });
   assert.deepEqual(dev.seen.apiKeys, ["test-key"]);
   assert.match(lines.join("\n"), /posted with AI disclosure some_ai: ba/);
+});
+
+browserTest("likes the comment it answered", async () => {
+  const dev = await fakeDEV({ threads: { ba: [] }, published: { new1: some_ai("new1") } });
+  const { counts, lines } = await post(dev, ["ba"]);
+
+  assert.equal(counts.posted, 1);
+  // "ba" in base 26: the reader's comment, not the new reply.
+  assert.deepEqual(dev.seen.likes, [{ id: "296", result: "create" }]);
+  assert.match(lines.join("\n"), /^liked: ba/m);
+});
+
+browserTest("leaves a like the author already gave", async () => {
+  const dev = await fakeDEV({ threads: { b: [] }, liked: { b: "shown" } });
+  const { counts, lines } = await post(dev, ["b"]);
+
+  assert.equal(counts.posted, 1);
+  // Pressing the button would have taken the like away.
+  assert.deepEqual(dev.seen.likes, []);
+  assert.match(lines.join("\n"), /^already liked: b/m);
+});
+
+browserTest("puts a like back if the press took it away", async () => {
+  // The author likes the comment, but the page did not show it.
+  const dev = await fakeDEV({ threads: { b: [] }, liked: { b: "hidden" } });
+  const { lines } = await post(dev, ["b"]);
+
+  assert.deepEqual(dev.seen.likes, [
+    { id: "11", result: "destroy" },
+    { id: "11", result: "create" },
+  ]);
+  assert.match(lines.join("\n"), /^liked: b/m);
+});
+
+browserTest("counts the reply as posted, and warns, when the like fails", async () => {
+  const dev = await fakeDEV({ threads: { b: [] }, published: { new1: some_ai("new1") }, likeStatus: 429 });
+  const { counts, lines, shots } = await post(dev, ["b"]);
+
+  assert.deepEqual(counts, { posted: 1, already_answered: 0, failed: 0, disclosure_unconfirmed: 0 });
+  assert.match(lines.join("\n"), /::warning title=DEV comment not liked::.*\/comment\/b.*HTTP 429/);
+  assert.deepEqual(shots, []);
+});
+
+browserTest("likes nothing when the reply was not posted", async () => {
+  const dev = await fakeDEV({ threads: { b: [], c: [] }, submit: () => ({ status: 422, body: { error: "bad" } }) });
+  await post(dev, ["b"]);
+  await post(dev, ["c"], { env: { DRY_RUN: "true" } });
+
+  assert.deepEqual(dev.seen.likes, []);
 });
 
 browserTest("sends the level set in DEVTO_AI_DISCLOSURE", async () => {
