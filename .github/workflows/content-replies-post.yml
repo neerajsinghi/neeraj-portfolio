@@ -89,7 +89,14 @@ jobs:
         run: |
           set -euo pipefail
           while read -r file; do
-            go run ./cmd/content comments post --file "../$file"
+            go run ./cmd/content comments post --file "../$file" | tee "$RUNNER_TEMP/linkedin-result.json"
+            # A reply is held when its thread has newer comments: LinkedIn
+            # would show it as an answer to the wrong one. The newer comment
+            # gets its own draft on the next comment check.
+            held=$(jq -r '.superseded // 0' "$RUNNER_TEMP/linkedin-result.json")
+            if [ "$held" -gt 0 ]; then
+              echo "::warning title=LinkedIn replies not posted::$held in $file: the thread has newer comments. A new draft follows on the next comment check."
+            fi
           done < "$RUNNER_TEMP/files.txt"
 
       - uses: actions/setup-node@v4

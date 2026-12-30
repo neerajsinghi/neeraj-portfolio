@@ -404,40 +404,91 @@ func (c *Client) PendingLinkedIn(ctx context.Context, auth LinkedInAuth, posts [
 	return pending, nil
 }
 
-// PostLinkedIn posts one approved reply. It first re-reads the thread and
-// skips the reply when the author has since answered, so a re-run never
-// posts twice. It reports whether a comment was created.
-func (c *Client) PostLinkedIn(ctx context.Context, auth LinkedInAuth, reply Reply) (bool, error) {
+// Outcome is what PostLinkedIn did with a reply.
+type Outcome string
+
+const (
+	// Posted: the reply was created.
+	Posted Outcome = "posted"
+	// AlreadyAnswered: the author has the last word in the thread, so nothing
+	// was posted. This is what makes a re-run safe.
+	AlreadyAnswered Outcome = "already_answered"
+	// Superseded: the thread moved on after the reply was drafted, so nothing
+	// was posted. A LinkedIn reply cannot point at a comment; it lands at the
+	// end of the thread and reads as an answer to whatever is newest there.
+	Superseded Outcome = "superseded"
+)
+
+// PostLinkedIn posts one approved reply. It first re-reads the thread, and
+// posts only when the reply would still land directly after the comment it
+// was written for.
+func (c *Client) PostLinkedIn(ctx context.Context, auth LinkedInAuth, reply Reply) (Outcome, error) {
 	if err := auth.valid(); err != nil {
-		return false, err
+		return "", err
 	}
 	if reply.ParentID == "" || reply.PostID == "" || reply.Object == "" {
-		return false, errors.New("linkedin reply needs post_id, parent_id, and object")
+		return "", errors.New("linkedin reply needs post_id, parent_id, and object")
 	}
 	children, err := c.linkedInComments(ctx, reply.ParentID, auth)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	if len(children) > 0 && children[len(children)-1].Actor == auth.AuthorURN {
-		return false, nil
+	if outcome := threadState(children, auth.AuthorURN, reply); outcome != Posted {
+		return outcome, nil
 	}
 	request, err := c.linkedInRequest(ctx, http.MethodPost, reply.PostID, auth, map[string]any{
 		"actor": auth.AuthorURN, "object": reply.Object, "parentComment": reply.ParentID,
 		"message": map[string]any{"text": reply.Reply},
 	})
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	response, err := c.HTTP.Do(request)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusCreated {
 		raw, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return false, fmt.Errorf("HTTP %d: %s", response.StatusCode, truncate(string(raw), 300))
+		return "", fmt.Errorf("HTTP %d: %s", response.StatusCode, truncate(string(raw), 300))
 	}
-	return true, nil
+	return Posted, nil
+}
+
+// threadState decides whether a reply may still be posted, given the replies
+// now under its top-level comment, oldest first. It returns Posted when it
+// may.
+func threadState(children []linkedInComment, author string, reply Reply) Outcome {
+	toTop := reply.CommentID == "" || reply.CommentID == reply.ParentID
+	if len(children) == 0 {
+		// Nothing under the top-level comment. A reply written for a nested
+		// comment has lost its target.
+		if !toTop {
+			return Superseded
+		}
+		return Posted
+	}
+	last := children[len(children)-1]
+	if last.Actor == author {
+		return AlreadyAnswered
+	}
+	if toTop {
+		// Written for the top-level comment of a thread the author had not
+		// joined. Other readers' replies under it do not change who it
+		// answers; the author's own would, and then the newest comment is the
+		// one to answer.
+		for _, child := range children {
+			if child.Actor == author {
+				return Superseded
+			}
+		}
+		return Posted
+	}
+	// Written for a nested comment: it must still be the newest one.
+	if last.CommentURN != reply.CommentID {
+		return Superseded
+	}
+	return Posted
 }
 
 // ── reply files ─────────────────────────────────────────────────────────────
