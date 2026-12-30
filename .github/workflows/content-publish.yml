@@ -42,4 +42,9 @@ jobs:
         env:
           BUNDLE_FILE: ${{ inputs.file }}
           PUBLISH_PLATFORMS: ${{ inputs.platforms }}
-        run: go run ./cmd/content publish --file "../$BUNDLE_FILE" --platforms "$PUBLISH_PLATFORMS" --approve
+        run: |
+          set -euo pipefail
+          go run ./cmd/content publish --file "../$BUNDLE_FILE" --platforms "$PUBLISH_PLATFORMS" --approve | tee "$RUNNER_TEMP/publish.json"
+          # A post that went out degraded (no image, link not in a comment)
+          # still succeeds; make that visible on the run.
+          jq -r '.[] | select(.warning) | "::warning::\(.platform): \(.warning)"' "$RUNNER_TEMP/publish.json"

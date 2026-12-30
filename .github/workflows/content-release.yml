@@ -33,6 +33,14 @@ name: Content - Timed Release
 # Oldest first, one per kind per day, so a backlog drains a post a day; the
 # draft workflow stops adding to a kind's queue until it is empty.
 #
+# One LinkedIn post a day. Two a day competed: the morning post stopped being
+# shown once the afternoon one went out. So the days alternate:
+#   - odd day of the year (IST): the blog's own LinkedIn post goes out in the
+#     blog slot, and the LinkedIn-only slot is skipped
+#   - even day: the blog goes to the site and DEV only, and the LinkedIn-only
+#     post goes out in its slot
+# Manual runs ignore this and publish what they are asked to.
+#
 # Controls:
 #   - repository variable CONTENT_AUTO_RELEASE=false pauses the schedule
 #   - label a draft PR `hold` to keep it out of the queue
@@ -96,7 +104,20 @@ jobs:
             read -r _ slot_hour _ <<<"$SCHEDULE"
             if (( 10#$slot_hour < 8 )); then KIND="blog"; else KIND="linkedin"; fi
           fi
-          echo "Release kind: $KIND"
+          # Which kind carries today's single LinkedIn post (see the header).
+          platforms="devto,linkedin"
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            day_of_year="$(TZ="$RELEASE_TZ" date +%j)"
+            if (( 10#$day_of_year % 2 == 1 )); then
+              if [[ "$KIND" == "linkedin" ]]; then
+                echo "Day $day_of_year is a blog day on LinkedIn; the LinkedIn-only slot is skipped."
+                exit 0
+              fi
+            else
+              platforms="devto"
+            fi
+          fi
+          echo "Release kind: $KIND (blog platforms: $platforms)"
 
           # One post per kind per day on the schedule. Manual runs are a
           # deliberate extra release and skip this check.
@@ -176,7 +197,7 @@ jobs:
             gh pr merge "$number" --merge --delete-branch
             # A merge made with the workflow token does not fire push-triggered
             # workflows, so start the import/publish chain explicitly.
-            gh workflow run content-import.yml --ref main -f "file=${bundles[0]}" -f publish=true
+            gh workflow run content-import.yml --ref main -f "file=${bundles[0]}" -f publish=true -f "platforms=$platforms"
             {
               echo "### Released #$number ($bundle_kind)"
               echo "$title"
