@@ -363,21 +363,25 @@ func ReadFile(path string) (File, error) {
 	return file, json.Unmarshal(raw, &file)
 }
 
-// Known returns the comments already drafted in any reply file in dir, keyed
-// as Key does, so a comment waiting for review is not drafted twice.
-func Known(dir string) (map[string]bool, error) {
+// Known returns the comments already drafted in any reply file in the given
+// directories, keyed as Key does, so a comment that is waiting for review,
+// was answered, or was declined is not drafted twice. A directory that does
+// not exist contributes nothing.
+func Known(dirs ...string) (map[string]bool, error) {
 	known := map[string]bool{}
-	paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	if err != nil {
-		return nil, err
-	}
-	for _, path := range paths {
-		file, err := ReadFile(path)
+	for _, dir := range dirs {
+		paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return nil, err
 		}
-		for _, reply := range file.Replies {
-			known[Key(reply)] = true
+		for _, path := range paths {
+			file, err := ReadFile(path)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			for _, reply := range file.Replies {
+				known[Key(reply)] = true
+			}
 		}
 	}
 	return known, nil

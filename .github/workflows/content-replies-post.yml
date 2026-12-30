@@ -94,6 +94,18 @@ jobs:
         with:
           node-version: 22
 
+      # Installed in its own step, before any secret is in the environment:
+      # DEVTO_COOKIES is a full session for the DEV account, and nothing that
+      # runs during an install should be able to read it. The lockfile pins
+      # every package by hash and install scripts are not run.
+      - name: Install the DEV reply browser
+        if: ${{ !cancelled() && steps.files.outputs.devto != '0' }}
+        working-directory: scripts/devto-reply
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+
       - name: Post DEV replies
         if: ${{ !cancelled() && steps.files.outputs.devto != '0' }}
         working-directory: scripts/devto-reply
@@ -103,8 +115,6 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          npm install --no-audit --no-fund
-          npx playwright install --with-deps chromium
           while read -r file; do
             node reply.mjs "$GITHUB_WORKSPACE/$file" "$RUNNER_TEMP/devto-reply"
           done < "$RUNNER_TEMP/files.txt"

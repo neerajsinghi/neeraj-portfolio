@@ -41,7 +41,8 @@ func linkedInAuth() comments.LinkedInAuth {
 func draftReplies(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("comments draft", flag.ContinueOnError)
 	output := flags.String("output", "", "reply file to write or append to, for example content/replies/2026-03-24.json")
-	knownDir := flags.String("known-dir", "", "directory of earlier reply files; comments already in one are not drafted again")
+	var knownDirs dirList
+	flags.Var(&knownDirs, "known-dir", "directory of earlier reply files; comments already in one are not drafted again (repeatable)")
 	publishResults := flags.String("publish-results", "", "directory of publish result files naming the LinkedIn posts to check")
 	repoRoot := flags.String("repo-root", ".", "repository root that bundle paths in publish results are relative to")
 	platforms := flags.String("platforms", "devto,linkedin", "comma-separated: devto,linkedin")
@@ -53,12 +54,9 @@ func draftReplies(ctx context.Context, args []string) error {
 	if *output == "" {
 		return errors.New("--output is required")
 	}
-	known := map[string]bool{}
-	if *knownDir != "" {
-		var err error
-		if known, err = comments.Known(*knownDir); err != nil {
-			return err
-		}
+	known, err := comments.Known(knownDirs...)
+	if err != nil {
+		return err
 	}
 
 	client := comments.NewClient(nil)
@@ -138,6 +136,18 @@ func draftReplies(ctx context.Context, args []string) error {
 		summary["file"], summary["drafted"], summary["skipped"] = *output, len(drafted)-skipped, skipped
 	}
 	return json.NewEncoder(os.Stdout).Encode(summary)
+}
+
+// dirList is a flag that may be given more than once.
+type dirList []string
+
+func (dirs *dirList) String() string { return strings.Join(*dirs, ",") }
+
+func (dirs *dirList) Set(value string) error {
+	if value != "" {
+		*dirs = append(*dirs, value)
+	}
+	return nil
 }
 
 // linkedInPosts reads the publish result files the publish workflows keep:
