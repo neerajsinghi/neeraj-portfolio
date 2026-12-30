@@ -22,6 +22,12 @@ on:
     # Every three hours, off the hour.
     - cron: "17 */3 * * *"
   workflow_dispatch:
+    inputs:
+      days:
+        description: "Check DEV articles published within this many days (the schedule uses 30)"
+        required: false
+        default: "30"
+        type: string
 
 concurrency:
   group: content-comments
@@ -118,9 +124,14 @@ jobs:
           LINKEDIN_AUTHOR_URN: ${{ vars.LINKEDIN_AUTHOR_URN }}
           LINKEDIN_VERSION: ${{ vars.LINKEDIN_VERSION }}
           REPLY_FILE: ${{ steps.batch.outputs.file }}
+          DAYS: ${{ inputs.days || '30' }}
         run: |
           set -euo pipefail
-          go run ./cmd/content comments draft \
+          if [[ ! "$DAYS" =~ ^[0-9]{1,4}$ ]]; then
+            echo "Invalid days: $DAYS" >&2
+            exit 1
+          fi
+          go run ./cmd/content comments draft --days "$DAYS" \
             --output "../$REPLY_FILE" --known-dir ../content/replies --known-dir "$RUNNER_TEMP/declined" \
             --publish-results "$RUNNER_TEMP/published" --repo-root .. | tee "$RUNNER_TEMP/summary.json"
           echo "drafted=$(jq -r '(.drafted + .skipped)' "$RUNNER_TEMP/summary.json")" >> "$GITHUB_OUTPUT"
@@ -148,7 +159,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [[ "$EXISTING" != "true" ]]; then
-            git checkout -b "$BRANCH"
+            # Start the batch from main, so a manual run from another branch
+            # opens a pull request that holds the reply file and nothing else.
+            git checkout -b "$BRANCH" origin/main
           fi
           git add "$REPLY_FILE"
           git commit -m "content: draft replies to new comments"
