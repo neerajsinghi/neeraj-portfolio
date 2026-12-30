@@ -219,6 +219,26 @@ func TestPublishLinkedInStripsMarkdownAndAddsHashtags(t *testing.T) {
 	}
 }
 
+func TestPlainLinkedInTextNumbersBoldLeadIns(t *testing.T) {
+	for _, test := range []struct{ name, in, want string }{
+		{"list of points",
+			"Hook line.\n\n**First point.** Body one.\n\n**Second point:** body two.\n\nClosing line.",
+			"Hook line.\n\n1. First point.\nBody one.\n\n2. Second point:\nbody two.\n\nClosing line."},
+		{"label on its own line",
+			"**First point**\nBody one.\n\n__Second point__\n\nBody two.",
+			"1. First point\nBody one.\n\n2. Second point\n\nBody two."},
+		{"single label is only unbolded", "Hook.\n\n**Only point.** Body.", "Hook.\n\nOnly point. Body."},
+		{"bold inside a sentence is only unbolded", "This **matters** a lot.\n\nSo does **this** one.", "This matters a lot.\n\nSo does this one."},
+		{"bold with more bold later in the line",
+			"**One.** Uses **a** thing.\n\n**Two.** Plain.",
+			"1. One.\nUses a thing.\n\n2. Two.\nPlain."},
+	} {
+		if got := plainLinkedInText(test.in); got != test.want {
+			t.Errorf("%s:\n got %q\nwant %q", test.name, got, test.want)
+		}
+	}
+}
+
 func TestPlainLinkedInTextRemovesMarkdown(t *testing.T) {
 	for _, test := range []struct{ name, in, want string }{
 		{"bold", "**Bold lead.** Rest.", "Bold lead. Rest."},
