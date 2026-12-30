@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "description": "Posts approved replies to DEV comments through a signed-in headless browser.",
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
     "playwright": "1.49.1"
   }
