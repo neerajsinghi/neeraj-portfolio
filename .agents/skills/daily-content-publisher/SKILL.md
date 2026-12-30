@@ -78,7 +78,7 @@ Rotate across these areas while selecting a different thesis within each pillar:
 
 - No public network write without current, explicit approval.
 - DEV: default to an unpublished draft. `--approve` changes `published` to true.
-- DEV AI disclosure: a generated bundle carries `"ai_disclosure": "fully_autonomous"` and is published that way. Change it to `some_ai` only when Neeraj has rewritten the article himself, and never to `no_ai` for generated text.
+- DEV AI disclosure: a generated bundle carries `"ai_disclosure": "some_ai"` and is published that way, which is Neeraj's choice for this pipeline. Never change it to `no_ai` for generated text.
 - LinkedIn: `--approve` is mandatory because API creation publishes immediately.
 - Medium: export/import manually; Medium does not issue new API integration tokens.
 - Substack: export manually unless an official publishing API becomes available.

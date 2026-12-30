@@ -9,12 +9,16 @@ import (
 const (
 	// AINone: written without AI.
 	AINone = "no_ai"
-	// AIAssisted: AI helped, and a person wrote or reworked the article.
+	// AIAssisted: AI was used to write the article.
 	AIAssisted = "some_ai"
-	// AIGenerated: a model wrote the article and nobody reworked it. Every
-	// generated bundle starts here; change the bundle's ai_disclosure to
-	// some_ai only after rewriting the article yourself.
+	// AIGenerated: a model wrote the article and nobody reworked it.
 	AIGenerated = "fully_autonomous"
+
+	// DefaultAIDisclosure is what every generated bundle is published as. The
+	// author chose some_ai for this pipeline: drafts are his to review and
+	// edit as pull requests before release. Set a bundle's ai_disclosure to
+	// fully_autonomous or no_ai to label one article differently.
+	DefaultAIDisclosure = AIAssisted
 )
 
 // DEVAIDisclosure returns the bundle's disclosure level for DEV, or "" when

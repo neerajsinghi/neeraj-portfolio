@@ -342,9 +342,9 @@ func ParseBundle(raw string) (Bundle, error) {
 		return Bundle{}, errors.New("generated bundle cannot go to DEV: " + reason)
 	}
 	bundle.Cover, bundle.ImageHeadline = nil, ""
-	// The model wrote this article; only a person editing the bundle may say
-	// otherwise.
-	bundle.AIDisclosure = AIGenerated
+	// The label is the pipeline's, never the model's own claim about its work;
+	// a person editing the bundle may change it.
+	bundle.AIDisclosure = DefaultAIDisclosure
 	// The article link is posted as the first comment, never in the post.
 	bundle.LinkedIn = strings.TrimSpace(blankRuns.ReplaceAllString(strings.ReplaceAll(bundle.LinkedIn, "{{CANONICAL_URL}}", ""), "\n\n"))
 	// A diagram only counts if the article actually places it.
