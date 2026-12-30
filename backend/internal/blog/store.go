@@ -168,8 +168,9 @@ func (store *MongoStore) Create(ctx context.Context, input WriteInput, principal
 		ContentMarkdown: input.ContentMarkdown, LinkedInPost: input.LinkedInPost,
 		SocialPost: input.SocialPost, Tags: input.Tags, Status: input.Status,
 		PublishToDevTo: input.PublishToDevTo, PublishToLinkedIn: input.PublishToLinkedIn,
-		Author:    Author{Subject: principal.Subject, Email: principal.Email},
-		CreatedAt: now, UpdatedAt: now, SchemaVersion: 1, Version: 1,
+		AIDisclosure: input.AIDisclosure,
+		Author:       Author{Subject: principal.Subject, Email: principal.Email},
+		CreatedAt:    now, UpdatedAt: now, SchemaVersion: 1, Version: 1,
 	}
 	if post.Status == StatusPublished {
 		post.PublishedAt = &now
@@ -223,6 +224,11 @@ func (store *MongoStore) Update(ctx context.Context, id string, input WriteInput
 	updated.ContentMarkdown, updated.LinkedInPost, updated.SocialPost = input.ContentMarkdown, input.LinkedInPost, input.SocialPost
 	updated.Tags, updated.Status = input.Tags, input.Status
 	updated.PublishToDevTo, updated.PublishToLinkedIn = input.PublishToDevTo, input.PublishToLinkedIn
+	// An update that says nothing about AI use keeps what the post already
+	// states, so a client that does not know the field cannot erase it.
+	if input.AIDisclosure != "" {
+		updated.AIDisclosure = input.AIDisclosure
+	}
 	updated.UpdatedAt, updated.Version = now, existing.Version+1
 	updated.ScheduledAt = nil
 	if input.Status == StatusPublished {

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"neeraj-portfolio/backend/internal/content"
 )
 
 var ErrInvalid = errors.New("invalid blog input")
@@ -49,8 +51,12 @@ type Post struct {
 	// console. When true, the scheduled-publish flow auto-publishes to that
 	// platform once the post goes live, recording the *PublishedAt guard below
 	// so a retried run never posts the same article twice.
-	PublishToDevTo      bool       `json:"publish_devto,omitempty" bson:"publish_devto,omitempty"`
-	PublishToLinkedIn   bool       `json:"publish_linkedin,omitempty" bson:"publish_linkedin,omitempty"`
+	PublishToDevTo    bool `json:"publish_devto,omitempty" bson:"publish_devto,omitempty"`
+	PublishToLinkedIn bool `json:"publish_linkedin,omitempty" bson:"publish_linkedin,omitempty"`
+	// AIDisclosure is how much AI was involved in writing the post, in DEV's
+	// terms (no_ai, some_ai, fully_autonomous). It is sent to DEV with the
+	// article. Posts stored before the field existed have none.
+	AIDisclosure        string     `json:"ai_disclosure,omitempty" bson:"ai_disclosure,omitempty"`
 	DevToURL            string     `json:"devto_url,omitempty" bson:"devto_url,omitempty"`
 	DevToPublishedAt    *time.Time `json:"devto_published_at,omitempty" bson:"devto_published_at,omitempty"`
 	LinkedInURL         string     `json:"linkedin_url,omitempty" bson:"linkedin_url,omitempty"`
@@ -72,6 +78,7 @@ type WriteInput struct {
 	ScheduledAt       *time.Time `json:"scheduled_at,omitempty"`
 	PublishToDevTo    bool       `json:"publish_devto,omitempty"`
 	PublishToLinkedIn bool       `json:"publish_linkedin,omitempty"`
+	AIDisclosure      string     `json:"ai_disclosure,omitempty"`
 }
 
 type Principal struct {
@@ -104,6 +111,11 @@ func (input *WriteInput) NormalizeAndValidate() error {
 	if input.Status == "" {
 		input.Status = StatusDraft
 	}
+	disclosure, err := content.Bundle{AIDisclosure: input.AIDisclosure}.DEVAIDisclosure()
+	if err != nil {
+		return errors.Join(ErrInvalid, err)
+	}
+	input.AIDisclosure = disclosure
 	if !slugPattern.MatchString(input.Slug) {
 		return errors.Join(ErrInvalid, errors.New("slug must contain lowercase letters, numbers, and single hyphens"))
 	}

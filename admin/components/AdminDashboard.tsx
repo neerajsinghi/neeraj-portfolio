@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import { Archive, CalendarClock, Check, CircleAlert, Download, ExternalLink, LogIn, LogOut, Plus, Save, Send, Trash2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createPost, deletePost, listPosts, publishExternally, updatePost, type BlogInput, type BlogPost, type ExternalPlatform, type Status } from "../lib/api";
+import { createPost, defaultAIDisclosure, deletePost, listPosts, publishExternally, updatePost, type AIDisclosure, type BlogInput, type BlogPost, type ExternalPlatform, type Status } from "../lib/api";
 import { beginLogin, getRoles, getSession, logout } from "../lib/auth";
 
-const emptyPost: BlogInput = { slug: "", title: "", description: "", content_markdown: "", linkedin_post: "", social_post: "", tags: [], status: "draft", version: 0, scheduled_at: "", publish_devto: false, publish_linkedin: false };
+const emptyPost: BlogInput = { slug: "", title: "", description: "", content_markdown: "", linkedin_post: "", social_post: "", tags: [], status: "draft", version: 0, scheduled_at: "", publish_devto: false, publish_linkedin: false, ai_disclosure: defaultAIDisclosure };
 
 export default function AdminDashboard() {
     const [token, setToken] = useState("");
@@ -72,6 +72,7 @@ export default function AdminDashboard() {
             tags: post.tags, status: post.status, version: post.version,
             scheduled_at: post.scheduled_at || "",
             publish_devto: post.publish_devto || false, publish_linkedin: post.publish_linkedin || false,
+            ai_disclosure: post.ai_disclosure || defaultAIDisclosure,
         });
         // Approving a post should re-publish externally wherever it was intended but hasn't gone out yet.
         setDestinations({ website: true, devto: Boolean(post.publish_devto) && !post.devto_url, linkedin: Boolean(post.publish_linkedin) && !post.linkedin_url });
@@ -133,7 +134,8 @@ export default function AdminDashboard() {
             }
             const results = external.length > 0 ? await publishExternally(token, publishInput, external) : [];
             const publishedLabels = [destinations.website ? "neerajsinghi.com" : "", ...results.map((result) => result.platform === "devto" ? "DEV" : "LinkedIn")].filter(Boolean);
-            setMessage(`Published to ${publishedLabels.join(", ")}.`);
+            const warnings = results.map((result) => result.warning).filter(Boolean);
+            setMessage(`Published to ${publishedLabels.join(", ")}.${warnings.length > 0 ? ` ${warnings.join(" ")}` : ""}`);
         } catch (error) {
             handleError(error);
         } finally {
@@ -264,6 +266,14 @@ export default function AdminDashboard() {
                                 <h3>Details</h3>
                                 <label>Slug<input value={draft.slug} onChange={(event) => setDraft({ ...draft, slug: event.target.value })} disabled={locked} placeholder="reliable-go-services" /><small>neerajsinghi.com/blogs/{draft.slug || "…"}</small></label>
                                 <label>Tags<input value={draft.tags.join(", ")} onChange={(event) => setDraft({ ...draft, tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) })} disabled={locked} placeholder="go, reliability" /><small>Separate tags with commas.</small></label>
+                                <label>AI use
+                                    <select value={draft.ai_disclosure || defaultAIDisclosure} onChange={(event) => setDraft({ ...draft, ai_disclosure: event.target.value as AIDisclosure })} disabled={locked}>
+                                        <option value="no_ai">No AI</option>
+                                        <option value="some_ai">AI-assisted</option>
+                                        <option value="fully_autonomous">Written by AI</option>
+                                    </select>
+                                    <small>Shown on the article when it is posted to DEV.</small>
+                                </label>
                             </section>
                             {isAdmin && <section>
                                 <h3>Schedule</h3>

@@ -140,7 +140,7 @@ func contentImportHandler(store blog.Store, importToken string) http.HandlerFunc
 		input := blog.WriteInput{
 			Slug: bundle.Slug, Title: bundle.Title, Description: bundle.Description,
 			ContentMarkdown: bundle.Article, LinkedInPost: bundle.LinkedIn, SocialPost: bundle.Social,
-			Tags: bundle.Tags, Status: blog.StatusDraft,
+			Tags: bundle.Tags, Status: blog.StatusDraft, AIDisclosure: bundle.AIDisclosure,
 		}
 		principal := blog.Principal{
 			Subject: "github-content-import", Email: "github-actions@neerajsinghi.com",
@@ -229,13 +229,17 @@ func publishExternalDestinations(ctx context.Context, store blog.Store, client e
 	bundle := content.Bundle{
 		Title: post.Title, Slug: post.Slug, Description: post.Description, CanonicalURL: canonicalURL,
 		Tags: post.Tags, Article: post.ContentMarkdown,
-		LinkedIn: strings.ReplaceAll(post.LinkedInPost, "{{CANONICAL_URL}}", canonicalURL),
-		Social:   strings.ReplaceAll(post.SocialPost, "{{CANONICAL_URL}}", canonicalURL),
+		LinkedIn:     strings.ReplaceAll(post.LinkedInPost, "{{CANONICAL_URL}}", canonicalURL),
+		Social:       strings.ReplaceAll(post.SocialPost, "{{CANONICAL_URL}}", canonicalURL),
+		AIDisclosure: devDisclosure(post.AIDisclosure),
 	}
 	if post.PublishToDevTo && post.DevToPublishedAt == nil {
 		if result, err := client.PublishDEV(ctx, bundle, os.Getenv("DEVTO_API_KEY"), true); err == nil {
 			_ = store.RecordExternalPublish(ctx, post.ID, "devto", result.URL)
 			entry["devto_url"] = result.URL
+			if result.Warning != "" {
+				entry["devto_warning"] = result.Warning
+			}
 		} else {
 			entry["devto_error"] = err.Error()
 		}
@@ -249,6 +253,16 @@ func publishExternalDestinations(ctx context.Context, store blog.Store, client e
 		}
 	}
 	return entry
+}
+
+// devDisclosure is the AI disclosure a post goes to DEV with. No article
+// leaves for DEV undisclosed: one that states no level gets the pipeline's
+// default, which is what the admin console shows for it.
+func devDisclosure(level string) string {
+	if strings.TrimSpace(level) == "" {
+		return content.DefaultAIDisclosure
+	}
+	return level
 }
 
 type externalPublishRequest struct {
@@ -279,6 +293,11 @@ func adminExternalPublishHandler(client externalPublisher, authenticator auth.Au
 		}
 		input.LinkedIn = strings.ReplaceAll(input.LinkedIn, "{{CANONICAL_URL}}", input.CanonicalURL)
 		input.Social = strings.ReplaceAll(input.Social, "{{CANONICAL_URL}}", input.CanonicalURL)
+		input.AIDisclosure = devDisclosure(input.AIDisclosure)
+		if _, err := input.DEVAIDisclosure(); err != nil {
+			writeAPIError(writer, http.StatusBadRequest, err.Error())
+			return
+		}
 
 		ctx, cancel := context.WithTimeout(request.Context(), 45*time.Second)
 		defer cancel()
