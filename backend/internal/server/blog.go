@@ -114,6 +114,9 @@ func adminCreateHandler(store blog.Store, authenticator auth.Authenticator) http
 			return
 		}
 		notifyFrontendRevalidate()
+		if justPublished(post) {
+			notifyFrontendDeploy()
+		}
 		writeJSON(writer, http.StatusCreated, post)
 	}
 }
@@ -212,6 +215,7 @@ func scheduledPublishHandler(store blog.Store, client externalPublisher, token s
 
 		if len(due) > 0 {
 			notifyFrontendRevalidate()
+			notifyFrontendDeploy()
 		}
 		writeJSON(writer, http.StatusOK, map[string]any{"published": len(due), "slugs": slugs, "results": results})
 	}
@@ -332,6 +336,9 @@ func adminUpdateHandler(store blog.Store, authenticator auth.Authenticator) http
 			return
 		}
 		notifyFrontendRevalidate()
+		if justPublished(post) {
+			notifyFrontendDeploy()
+		}
 		writeJSON(writer, http.StatusOK, post)
 	}
 }

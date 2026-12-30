@@ -20,7 +20,7 @@ metadata:
 
 ## DEV Cadence
 
-- Two articles a week, Tuesday and Thursday at about 18:30 IST. Daily posting gets an account buried on DEV; the other days carry LinkedIn-only posts.
+- Two articles a week go to DEV: the ones released on Tuesday and Thursday, cross-posted at about 18:30 IST. Daily posting gets an account buried on DEV; articles from the other days stay on the site.
 - DEV gets technical articles only. Career, hiring, leadership, and opinion posts stay on LinkedIn; the publisher refuses them.
 - Each article takes one of three shapes: a puzzle (a surprising number, then the mechanism), an incident story (what broke, the evidence, the cause, the change), or a measured comparison (two approaches, runnable code, where each wins).
 - The author answers every comment within a few hours and comments on other `go` and `distributedsystems` posts on publishing days. Reach on DEV follows conversation, not volume.

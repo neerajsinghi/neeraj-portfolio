@@ -17,7 +17,7 @@ on:
         default: false
         type: boolean
       platforms:
-        description: "Blog bundles with publish: where the article goes after the site (devto,linkedin or linkedin)"
+        description: "Blog bundles with publish: where to cross-post after the site (comma-separated: devto,linkedin; or none)"
         required: false
         default: "devto,linkedin"
         type: string
@@ -54,8 +54,8 @@ jobs:
           else
             mapfile -t files < <(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- 'content/drafts/*.json')
           fi
-          if [[ ! "$PLATFORMS" =~ ^(devto|linkedin)(,(devto|linkedin))?$ ]]; then
-            echo "Invalid platforms: $PLATFORMS (want devto,linkedin or one of them)" >&2
+          if [[ ! "$PLATFORMS" =~ ^(none|(devto|linkedin)(,(devto|linkedin))?)$ ]]; then
+            echo "Invalid platforms: $PLATFORMS (want devto, linkedin, both, or none)" >&2
             exit 1
           fi
           if [[ ${#files[@]} -eq 0 ]]; then
@@ -63,6 +63,7 @@ jobs:
             exit 1
           fi
 
+          published_any=false
           for file in "${files[@]}"; do
             if [[ "$file" != content/drafts/*.json || ! -f "$file" ]]; then
               echo "Invalid content bundle path: $file" >&2
@@ -101,6 +102,20 @@ jobs:
               echo "::error::$file was not published on the site (imported=$(jq -r '.imported' <<<"$response"), status='${status:-none}'). It may already exist as a draft; publish it from the admin console, then run Content - Publish Approved."
               exit 1
             fi
-            echo "Published $file on the site - triggering Content - Publish Approved"
-            gh workflow run content-publish.yml --ref main -f "file=$file" -f "platforms=$PLATFORMS" -f approve=true
+            if [[ "$PLATFORMS" == "none" ]]; then
+              echo "Published $file on the site - no cross-posting requested"
+            else
+              echo "Published $file on the site - triggering Content - Publish Approved"
+              gh workflow run content-publish.yml --ref main -f "file=$file" -f "platforms=$PLATFORMS" -f approve=true
+            fi
+            published_any=true
           done
+
+          # A newly published article gets a full site rebuild and deploy, so
+          # every statically built page (blog index, sitemap, feeds, OG
+          # images) includes it instead of relying on revalidation alone.
+          # Once per run, however many bundles were published.
+          if [[ "$published_any" == "true" ]]; then
+            echo "Triggering Frontend - Build & Deploy"
+            gh workflow run frontend.yml --ref main
+          fi

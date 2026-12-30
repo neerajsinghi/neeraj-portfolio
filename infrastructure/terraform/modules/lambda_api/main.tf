@@ -117,6 +117,8 @@ resource "aws_lambda_function" "backend" {
       SCHEDULED_PUBLISH_TOKEN   = lookup(local.ssm_values_by_key, "scheduled-publish-token", "")
       FRONTEND_REVALIDATE_URL   = var.enable_custom_domain ? "https://${var.root_domain}/api/revalidate" : ""
       FRONTEND_REVALIDATE_TOKEN = lookup(local.ssm_values_by_key, "frontend-revalidate-token", "")
+      FRONTEND_DEPLOY_TOKEN     = lookup(local.ssm_values_by_key, "frontend-deploy-token", "")
+      FRONTEND_DEPLOY_REPO      = lookup(local.ssm_values_by_key, "frontend-deploy-repo", "")
       DEVTO_API_KEY             = lookup(local.ssm_values_by_key, "devto-api-key", "")
       LINKEDIN_ACCESS_TOKEN     = lookup(local.ssm_values_by_key, "linkedin-access-token", "")
       LINKEDIN_AUTHOR_URN       = lookup(local.ssm_values_by_key, "linkedin-author-urn", "")

@@ -54,7 +54,7 @@ func TestRenderVisualsEmbedsDiagramsAndCover(t *testing.T) {
 	if err != nil || decoded.Bounds().Dx() != 1200 || decoded.Bounds().Dy() != 630 {
 		t.Fatalf("cover is not a 1200x630 PNG: %v", err)
 	}
-	if images := rendered.LinkedInImages(); len(images) != 2 || images[0].ID != "cover" {
+	if images := rendered.LinkedInImages(); len(images) != 1 || images[0].ID != "cover" {
 		t.Fatalf("LinkedInImages() = %#v", images)
 	}
 }
@@ -79,14 +79,27 @@ func TestRenderVisualsDropsDiagramThatFailsToRender(t *testing.T) {
 	}
 }
 
-func TestParseLinkedInBundleKeepsHeadlineAndOneDiagram(t *testing.T) {
-	raw := `{"title":"Seniority","slug":"seniority","description":"d","tags":["career"],"linkedin_post":"post","social_post":"short","image_headline":"Seniority is judgment, not speed","diagrams":[{"id":"a","alt":"a","mermaid":"flowchart LR\n A-->B"},{"id":"b","alt":"b","mermaid":"flowchart LR\n A-->B"}]}`
+func TestParseLinkedInBundleKeepsHeadlineAndDropsDiagrams(t *testing.T) {
+	raw := `{"title":"Seniority","slug":"seniority","description":"d","tags":["career"],"linkedin_post":"post","social_post":"short","image_headline":"Seniority is judgment, not speed","hashtags":["#softwareengineering","backend","engineering leadership","four"],"diagrams":[{"id":"a","alt":"a","mermaid":"flowchart LR\n A-->B"}]}`
 	bundle, err := ParseLinkedInBundle(raw)
 	if err != nil {
 		t.Fatalf("ParseLinkedInBundle() error = %v", err)
 	}
-	if bundle.ImageHeadline == "" || len(bundle.Diagrams) != 1 {
+	if bundle.ImageHeadline == "" || len(bundle.Diagrams) != 0 {
 		t.Fatalf("bundle = %#v", bundle)
+	}
+	if got := strings.Join(bundle.LinkedInHashtags(), ","); got != "softwareengineering,backend,EngineeringLeadership" {
+		t.Fatalf("LinkedInHashtags() = %q", got)
+	}
+}
+
+func TestParseBundleKeepsArticleLinkOutOfLinkedInPost(t *testing.T) {
+	bundle, err := ParseBundle(blogWithDiagrams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(bundle.LinkedIn, "CANONICAL_URL") || bundle.LinkedIn != "Guide" {
+		t.Fatalf("linkedin post = %q", bundle.LinkedIn)
 	}
 }
 

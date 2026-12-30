@@ -1,45 +1,87 @@
 name: Content - Timed Release
 
-# Merges one open content draft a day, then publishes it. Oldest draft first,
-# so a backlog drains one post per day; once it is empty the draft generated
-# that morning goes out the same day.
+# Merges one open content draft per slot and publishes it: the oldest blog in
+# the day's blog slot (site, and LinkedIn on its days) and the oldest
+# LinkedIn-only draft in the day's LinkedIn slot. A third slot sends an article
+# to DEV twice a week.
 #
-# Two slots (GitHub usually starts scheduled runs a few minutes late):
-#   - Tuesday and Thursday, 12:50 UTC (18:20 IST): the article slot. The article
-#     goes to the site, DEV, and LinkedIn. 13:00 UTC is the European afternoon
-#     and the US morning, when DEV is busiest, and it is an hour the author can
-#     spend answering comments, which is what DEV's feed rewards.
-#   - Every other day, 04:20 UTC (09:50 IST): the LinkedIn-only slot, weekday
-#     mid-morning in the audience's timezone.
-# Articles are released only in the article slot, so DEV gets at most two posts
-# a week. To move a slot or the article days, change the crons here, ARTICLE_DAYS
-# below, and the weekday rule in content-draft.yml together.
+# Slots are per weekday, in the audience's local time (IST), from the 2026
+# posting-time studies, which all report local-time results:
+#   - blog, late morning: Sprout Social's Technology & Software windows
+#     (Mon 12-1pm, Tue-Thu from 10am, Fri 11am-1pm), in line with LinkedIn's
+#     own 10-11am Tue-Thu guidance. People are at work and click through.
+#   - LinkedIn-only, late afternoon: Buffer's top hour per day across 4.8M
+#     posts (Mon 5pm, Tue 4pm, Wed 4pm, Thu 5pm, Fri 3pm).
+#   - weekends are the weakest days in every study (Sprout says skip them),
+#     so these are the least-bad hours: Saturday 9am then 6pm (Buffer);
+#     Sunday 6am (Hootsuite's top Sunday hour and in Buffer's top three) and
+#     Sunday 9pm (Buffer's late-evening peak). No study finds a good Sunday
+#     daytime hour.
+#
+#            blog (IST)   LinkedIn-only (IST)
+#   Mon      12:00        17:00
+#   Tue      10:00        16:00
+#   Wed      10:00        16:00
+#   Thu      10:00        17:00
+#   Fri      11:00        15:00
+#   Sat      09:00        18:00
+#   Sun      06:00        21:00
+#
+# Crons are UTC (IST - 5:30) and fire 10 minutes early because GitHub usually
+# starts scheduled runs a few minutes late. A cron before 08:00 UTC is a blog
+# slot, a later one is a LinkedIn-only slot; keep that split when moving them.
+#
+# DEV: Tuesday and Thursday at 18:30 IST (13:00 UTC), the article released on
+# the site that morning is cross-posted to DEV. Two posts a week, not seven:
+# DEV buries accounts that post daily, and its feed rewards an author who is in
+# the comments, which an evening slot allows. 13:00 UTC is the European
+# afternoon and the US morning. Articles released on other days stay on the
+# site. The DEV slot is recognised by its exact cron string (DEVTO_SLOT below).
+#
+# Oldest first, one per kind per day, so a backlog drains a post a day; the
+# draft workflow stops adding to a kind's queue until it is empty.
+#
+# One LinkedIn post a day. Two a day competed: the morning post stopped being
+# shown once the afternoon one went out. So the days alternate:
+#   - odd day of the year (IST): the blog's own LinkedIn post goes out in the
+#     blog slot, and the LinkedIn-only slot is skipped
+#   - even day: the blog goes to the site only, and the LinkedIn-only post
+#     goes out in its slot
+# Manual runs ignore this and publish what they are asked to.
 #
 # Controls:
 #   - repository variable CONTENT_AUTO_RELEASE=false pauses the schedule
 #   - label a draft PR `hold` to keep it out of the queue
-#   - run manually with a PR number to release a specific draft
+#   - run manually with a kind or a PR number to release right now
 
 on:
   schedule:
-    - cron: "50 12 * * 2,4"
-    - cron: "20 4 * * 0,1,3,5,6"
+    # Blog slots
+    - cron: "20 6 * * 1"    # Mon 12:00 IST
+    - cron: "20 4 * * 2-4"  # Tue-Thu 10:00 IST
+    - cron: "20 5 * * 5"    # Fri 11:00 IST
+    - cron: "20 3 * * 6"    # Sat 09:00 IST
+    - cron: "20 0 * * 0"    # Sun 06:00 IST
+    # LinkedIn-only slots
+    - cron: "20 11 * * 1,4" # Mon, Thu 17:00 IST
+    - cron: "20 10 * * 2,3" # Tue, Wed 16:00 IST
+    - cron: "20 9 * * 5"    # Fri 15:00 IST
+    - cron: "20 12 * * 6"   # Sat 18:00 IST
+    - cron: "20 15 * * 0"   # Sun 21:00 IST
+    # DEV slot: cross-post that morning's article
+    - cron: "50 12 * * 2,4" # Tue, Thu 18:30 IST
   workflow_dispatch:
     inputs:
+      kind:
+        description: "Release the oldest draft of this kind"
+        required: false
+        default: "any"
+        type: choice
+        options: ["any", "blog", "linkedin"]
       pr:
         description: "Release this draft PR number instead of the oldest one"
         required: false
         type: string
-      force:
-        description: "Release even if a draft was already released today"
-        required: false
-        default: false
-        type: boolean
-      devto:
-        description: "With a PR number: send an article to DEV even outside Tuesday/Thursday"
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
   group: content-release
@@ -59,59 +101,99 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           INPUT_PR: ${{ inputs.pr }}
-          FORCE: ${{ inputs.force }}
-          FORCE_DEVTO: ${{ inputs.devto }}
-          # ISO weekdays (1 = Monday) on which articles go out, in UTC.
-          ARTICLE_DAYS: "2 4"
+          INPUT_KIND: ${{ inputs.kind }}
+          SCHEDULE: ${{ github.event.schedule }}
+          DEVTO_SLOT: "50 12 * * 2,4"
+          SITE_URL: ${{ vars.SITE_URL || 'https://neerajsinghi.com' }}
           RELEASE_TZ: ${{ vars.CONTENT_RELEASE_TZ || 'Asia/Kolkata' }}
         run: |
           set -euo pipefail
 
-          # One post a day: a second post within hours splits reach with the first.
-          if [[ "$FORCE" != "true" ]]; then
+          # A scheduled run's kind comes from its cron hour (UTC): blog slots
+          # are all before 08:00, LinkedIn-only slots after.
+          KIND="${INPUT_KIND:-any}"
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            read -r _ slot_hour _ <<<"$SCHEDULE"
+            if (( 10#$slot_hour < 8 )); then KIND="blog"; else KIND="linkedin"; fi
+          fi
+
+          # DEV slot: nothing is merged here. The article released on the site
+          # today goes to DEV, once it is confirmed live so the canonical link
+          # on DEV resolves.
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" && "$SCHEDULE" == "$DEVTO_SLOT" ]]; then
             today="$(TZ="$RELEASE_TZ" date +%F)"
             since="$(date -u -d '2 days ago' +%F)"
-            released_today=0
+            bundle=""
+            while IFS=$'\t' read -r merged_at path; do
+              [[ -z "$merged_at" ]] && continue
+              if [[ "$(TZ="$RELEASE_TZ" date -d "$merged_at" +%F)" == "$today" && "$path" =~ ^content/drafts/[A-Za-z0-9._-]+\.json$ ]]; then
+                bundle="$path"
+              fi
+            done < <(gh pr list --state merged --base main --search "merged:>=$since" --limit 100 --json headRefName,mergedAt,title,files \
+              --jq '.[] | select(.headRefName | startswith("content/draft-")) | select(.title | contains("(blog)")) | .mergedAt as $at | .files[] | select(.path | startswith("content/drafts/")) | [$at, .path] | @tsv')
+            if [[ -z "$bundle" ]]; then
+              echo "No article was released on $today ($RELEASE_TZ); nothing to send to DEV."
+              exit 0
+            fi
+            slug="$(gh api "repos/$GH_REPO/contents/$bundle?ref=main" --jq '.content' | base64 -d | jq -r '.slug // ""')"
+            if [[ ! "$slug" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || ! curl --silent --fail --location --output /dev/null --max-time 30 "${SITE_URL%/}/blogs/$slug"; then
+              echo "::warning::$bundle is not live at ${SITE_URL%/}/blogs/${slug:-?}; not sending it to DEV. Publish it, then run Content - Publish Approved with platforms=devto."
+              exit 0
+            fi
+            gh workflow run content-publish.yml --ref main -f "file=$bundle" -f platforms=devto -f approve=true
+            {
+              echo "### Sent to DEV"
+              echo "Bundle: \`$bundle\` — publishing continues in **Content - Publish Approved**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Which kind carries today's single LinkedIn post (see the header).
+          # A scheduled blog never goes to DEV from here; the DEV slot does that.
+          platforms="devto,linkedin"
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            day_of_year="$(TZ="$RELEASE_TZ" date +%j)"
+            if (( 10#$day_of_year % 2 == 1 )); then
+              if [[ "$KIND" == "linkedin" ]]; then
+                echo "Day $day_of_year is a blog day on LinkedIn; the LinkedIn-only slot is skipped."
+                exit 0
+              fi
+              platforms="linkedin"
+            else
+              platforms="none"
+            fi
+          fi
+          echo "Release kind: $KIND (blog platforms: $platforms)"
+
+          # One post per kind per day on the schedule. Manual runs are a
+          # deliberate extra release and skip this check.
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            today="$(TZ="$RELEASE_TZ" date +%F)"
+            since="$(date -u -d '2 days ago' +%F)"
             while read -r merged_at; do
               [[ -z "$merged_at" ]] && continue
               if [[ "$(TZ="$RELEASE_TZ" date -d "$merged_at" +%F)" == "$today" ]]; then
-                released_today=$((released_today + 1))
+                echo "A $KIND draft was already released on $today ($RELEASE_TZ); nothing to do."
+                exit 0
               fi
-            done < <(gh pr list --state merged --base main --search "merged:>=$since" --limit 100 --json headRefName,mergedAt \
-              --jq '.[] | select(.headRefName | startswith("content/draft-")) | .mergedAt')
-            if (( released_today > 0 )); then
-              echo "A content draft was already released on $today ($RELEASE_TZ); nothing to do."
-              exit 0
-            fi
-          fi
-
-          article_day=false
-          if [[ " $ARTICLE_DAYS " == *" $(date -u +%u) "* ]]; then
-            article_day=true
+            done < <(gh pr list --state merged --base main --search "merged:>=$since" --limit 100 --json headRefName,mergedAt,title \
+              --jq ".[] | select(.headRefName | startswith(\"content/draft-\")) | select(.title | contains(\"($KIND)\")) | .mergedAt")
           fi
 
           if [[ -n "$INPUT_PR" ]]; then
             candidates=("$INPUT_PR")
           else
-            # Article days take the oldest article first and fall back to a
-            # LinkedIn post; other days never release an article, so it waits
-            # for the next article slot instead of going out without DEV.
-            if [[ "$article_day" == "true" ]]; then
-              order='sort_by([(.title | startswith("Content draft (blog)") | not), .createdAt])'
-            else
-              order='map(select(.title | startswith("Content draft (blog)") | not)) | sort_by(.createdAt)'
-            fi
             candidates=()
             while read -r number; do
               [[ -n "$number" ]] && candidates+=("$number")
             done < <(gh pr list --state open --base main --limit 200 \
-              --json number,title,headRefName,createdAt,isCrossRepository,isDraft,labels \
-              --jq "[.[]
-                | select(.headRefName | startswith(\"content/draft-\"))
+              --json number,headRefName,createdAt,isCrossRepository,isDraft,labels \
+              --jq '[.[]
+                | select(.headRefName | startswith("content/draft-"))
                 | select(.isCrossRepository | not)
                 | select(.isDraft | not)
-                | select([.labels[].name] | index(\"hold\") | not)]
-                | $order | .[].number")
+                | select([.labels[].name] | index("hold") | not)]
+                | sort_by(.createdAt) | .[].number')
           fi
           if [[ ${#candidates[@]} -eq 0 ]]; then
             echo "No open content drafts to release."
@@ -119,7 +201,7 @@ jobs:
           fi
 
           for number in "${candidates[@]}"; do
-            info="$(gh pr view "$number" --json state,headRefName,isCrossRepository,mergeable,files,title)"
+            info="$(gh pr view "$number" --json state,headRefName,headRefOid,isCrossRepository,mergeable,files,title)"
             title="$(jq -r '.title' <<<"$info")"
             if [[ "$(jq -r '.state' <<<"$info")" != "OPEN" \
                || "$(jq -r '.isCrossRepository' <<<"$info")" != "false" \
@@ -145,15 +227,19 @@ jobs:
               echo "::warning::Skipping #$number: expected exactly one bundle plus images and its note (unexpected: ${unexpected:-none}, bundles: ${#bundles[@]})."
               continue
             fi
+
+            # The bundle itself says what it is; a missing type is a blog.
+            bundle_kind="$(gh api "repos/$GH_REPO/contents/${bundles[0]}?ref=$(jq -r '.headRefOid' <<<"$info")" --jq '.content' | base64 -d | jq -r '.type // "blog"')"
+            if [[ "$bundle_kind" != "blog" && "$bundle_kind" != "linkedin" ]]; then
+              echo "::warning::Skipping #$number: unknown bundle type '$bundle_kind'."
+              continue
+            fi
+            if [[ "$KIND" != "any" && -z "$INPUT_PR" && "$bundle_kind" != "$KIND" ]]; then
+              continue
+            fi
             if [[ "$(jq -r '.mergeable' <<<"$info")" == "CONFLICTING" ]]; then
               echo "::warning::Skipping #$number: merge conflict."
               continue
-            fi
-
-            # DEV only on article days, unless a manual run asks for it.
-            platforms="linkedin"
-            if [[ "$article_day" == "true" || "$FORCE_DEVTO" == "true" ]]; then
-              platforms="devto,linkedin"
             fi
 
             gh pr merge "$number" --merge --delete-branch
@@ -161,13 +247,13 @@ jobs:
             # workflows, so start the import/publish chain explicitly.
             gh workflow run content-import.yml --ref main -f "file=${bundles[0]}" -f publish=true -f "platforms=$platforms"
             {
-              echo "### Released #$number"
+              echo "### Released #$number ($bundle_kind)"
               echo "$title"
               echo
-              echo "Bundle: \`${bundles[0]}\` — publishing continues in **Content - Import Approved Draft** (article platforms: $platforms)."
-              echo "Drafts still queued: $(( ${#candidates[@]} - 1 ))"
+              echo "Bundle: \`${bundles[0]}\` — publishing continues in **Content - Import Approved Draft**."
+              echo "Open drafts of all kinds still queued: $(( ${#candidates[@]} - 1 ))"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           done
 
-          echo "::warning::No releasable content draft found."
+          echo "No releasable $KIND draft is waiting."

@@ -1,8 +1,9 @@
 # Incident notes
 
 Each article on DEV should start from something that happened. Put one note per
-file in this folder and the next article draft (Tuesday and Thursday) is built
-on the oldest one, in file-name order. The draft PR removes the note it used.
+file in this folder. The articles drafted on Tuesday and Thursday, the two that
+also go to DEV, are built on the oldest note, in file-name order; the draft PR
+removes the note it used. Articles drafted on other days leave the queue alone.
 
 Name files so they sort in the order you want them used, for example
 `2027-01-05-ecs-overshoot.md`.
