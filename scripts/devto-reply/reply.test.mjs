@@ -51,12 +51,25 @@ function commentPage(nodeId, signedIn, formBody, liked) {
   <script>
     // DEV loads the session's reactions, then marks the page ready.
     setTimeout(() => (document.getElementById("comments-container").dataset.commentsInitialized = "true"), 50);
-    document.getElementById("button-for-comment-${nodeId}").addEventListener("click", (event) => {
+    const onLike = (event) => {
       const data = new FormData();
       data.append("reactable_type", "Comment");
       data.append("reactable_id", event.target.dataset.commentId);
       fetch("/reactions", { method: "POST", body: data }).catch(() => {});
-    });
+    };
+    document.getElementById("button-for-comment-${nodeId}").addEventListener("click", onLike);
+    // DEV adds the new reply to the page with its like button already pressed.
+    const showReply = (comment) => {
+      const id = parseInt(comment.id_code, 26);
+      const button = document.createElement("button");
+      button.id = "button-for-comment-" + id;
+      button.className = "reaction-button reacted";
+      button.type = "button";
+      button.dataset.commentId = id;
+      button.textContent = "Like";
+      button.addEventListener("click", onLike);
+      document.body.appendChild(button);
+    };
     const node = document.getElementById("comment-node-${nodeId}");
     node.querySelector(".toggle-reply-form").addEventListener("click", () => {
       const form = document.createElement("form");
@@ -72,7 +85,9 @@ function commentPage(nodeId, signedIn, formBody, liked) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: ${formBody === "json" ? "json" : '"comment[body_markdown]=" + encodeURIComponent(text)'},
-        }).catch(() => {});
+        })
+          .then((response) => (response.status === 200 ? response.json().then(showReply) : null))
+          .catch(() => {});
       });
       node.appendChild(form);
     });
@@ -88,6 +103,7 @@ function commentPage(nodeId, signedIn, formBody, liked) {
 //   liked     id_codes the author already likes: "shown" if the page marks
 //             them so, "hidden" if it does not
 //   likeStatus  the status POST /reactions answers with (default 200)
+//   noFirstLike DEV does not like the new reply for its author
 async function fakeDEV(site = {}) {
   // likes: every press of a like button, as the comment's number and what
   // DEV did with it. Like DEV, a press on a liked comment takes the like away.
@@ -138,7 +154,12 @@ async function fakeDEV(site = {}) {
       request.on("end", () => {
         seen.submits.push(raw);
         const answer = site.submit ? site.submit(raw) : { status: 200, body: { status: "created", id_code: "new1" } };
-        if (answer !== "hang") send(answer.status, answer.body);
+        if (answer === "hang") return;
+        // DEV likes a new comment for its author before it answers.
+        if (answer.status === 200 && answer.body?.id_code && !site.noFirstLike) {
+          liked.add(String(parseInt(answer.body.id_code, 26)));
+        }
+        send(answer.status, answer.body);
       });
       return undefined;
     }
@@ -189,6 +210,9 @@ function browserTest(name, body) {
   });
 }
 
+// "new1", the stand-in's new reply, as the page numbers it.
+const NEW = String(parseInt("new1", 26));
+
 const some_ai = (id) => ({ id_code: id, ai_disclosure_level: "some_ai" });
 
 browserTest("posts the reply, with the AI disclosure added to DEV's own request", async () => {
@@ -217,8 +241,31 @@ browserTest("likes the comment it answered", async () => {
 
   assert.equal(counts.posted, 1);
   // "ba" in base 26: the reader's comment, not the new reply.
-  assert.deepEqual(dev.seen.likes, [{ id: "296", result: "create" }]);
+  assert.deepEqual(dev.seen.likes[0], { id: "296", result: "create" });
   assert.match(lines.join("\n"), /^liked: ba/m);
+});
+
+browserTest("takes DEV's automatic like off the new reply", async () => {
+  const dev = await fakeDEV({ threads: { b: [] }, published: { new1: some_ai("new1") } });
+  const { counts, lines } = await post(dev, ["b"]);
+
+  assert.deepEqual(counts, { posted: 1, already_answered: 0, failed: 0, disclosure_unconfirmed: 0 });
+  assert.deepEqual(dev.seen.likes, [
+    { id: "11", result: "create" },
+    { id: NEW, result: "destroy" },
+  ]);
+  assert.doesNotMatch(lines.join("\n"), /::warning/);
+});
+
+browserTest("does not leave a like on a reply DEV had not liked", async () => {
+  const dev = await fakeDEV({ threads: { b: [] }, noFirstLike: true });
+  await post(dev, ["b"]);
+
+  // The first press added a like, so the second took it off again.
+  assert.deepEqual(dev.seen.likes.slice(1), [
+    { id: NEW, result: "create" },
+    { id: NEW, result: "destroy" },
+  ]);
 });
 
 browserTest("leaves a like the author already gave", async () => {
@@ -227,7 +274,7 @@ browserTest("leaves a like the author already gave", async () => {
 
   assert.equal(counts.posted, 1);
   // Pressing the button would have taken the like away.
-  assert.deepEqual(dev.seen.likes, []);
+  assert.deepEqual(dev.seen.likes, [{ id: NEW, result: "destroy" }]);
   assert.match(lines.join("\n"), /^already liked: b/m);
 });
 
@@ -236,7 +283,7 @@ browserTest("puts a like back if the press took it away", async () => {
   const dev = await fakeDEV({ threads: { b: [] }, liked: { b: "hidden" } });
   const { lines } = await post(dev, ["b"]);
 
-  assert.deepEqual(dev.seen.likes, [
+  assert.deepEqual(dev.seen.likes.slice(0, 2), [
     { id: "11", result: "destroy" },
     { id: "11", result: "create" },
   ]);
@@ -249,6 +296,7 @@ browserTest("counts the reply as posted, and warns, when the like fails", async 
 
   assert.deepEqual(counts, { posted: 1, already_answered: 0, failed: 0, disclosure_unconfirmed: 0 });
   assert.match(lines.join("\n"), /::warning title=DEV comment not liked::.*\/comment\/b.*HTTP 429/);
+  assert.match(lines.join("\n"), /::warning title=DEV reply still liked::.*\/comment\/new1.*HTTP 429/);
   assert.deepEqual(shots, []);
 });
 
