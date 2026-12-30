@@ -155,7 +155,7 @@ jobs:
           git push --set-upstream origin "$BRANCH"
 
           {
-            echo "Drafted replies to reader comments. **Merging this pull request posts them**: LinkedIn replies through the API, DEV replies through a signed-in headless browser."
+            echo "Drafted replies to reader comments. **Merging this pull request posts them**: LinkedIn replies through the API, DEV replies through a signed-in headless browser. DEV replies are marked as AI-assisted on DEV."
             echo
             echo "Edit \`$REPLY_FILE\` on this branch to change a reply. Set a \`reply\` to \`\"\"\` to leave that comment unanswered; do not delete the entry."
             echo

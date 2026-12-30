@@ -8,6 +8,10 @@ name: Content - Post Replies
 # secret: the Cookie header copied from a signed-in dev.to tab. When that
 # session expires the DEV step fails and says so; replace the secret and re-run.
 #
+# DEV replies are posted with DEV's AI disclosure set to "some_ai": a model
+# drafted them and the author approved them. The step fails if DEV did not
+# record it. The repository variable DEVTO_AI_DISCLOSURE overrides the level.
+#
 # Both steps check the live thread first and skip comments the author has
 # already answered, so re-running a batch never posts a reply twice.
 
@@ -104,6 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
+          npm test
           npx --no-install playwright install --with-deps chromium
 
       - name: Post DEV replies
@@ -112,6 +117,9 @@ jobs:
         env:
           DEVTO_COOKIES: ${{ secrets.DEVTO_COOKIES }}
           DEVTO_API_KEY: ${{ secrets.DEVTO_API_KEY }}
+          # Recorded on every DEV reply; defaults to some_ai (drafted by a
+          # model, approved by the author).
+          DEVTO_AI_DISCLOSURE: ${{ vars.DEVTO_AI_DISCLOSURE }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
