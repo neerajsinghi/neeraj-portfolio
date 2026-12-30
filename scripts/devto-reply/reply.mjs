@@ -14,10 +14,11 @@
 //                  (default: drafted by a model, approved by the author),
 //                  no_ai, or fully_autonomous
 //
-// After a reply is posted, the comment it answers is liked. DEV likes each new
-// comment on its author's behalf by itself, so without this the only like in
-// the exchange would be the author's on their own reply. A like that fails is
-// a warning, not a failed reply: the reply is already posted.
+// After a reply is posted, the comment it answers is liked, and the like DEV
+// adds to every new comment on its author's behalf is taken off the reply.
+// Left alone, the only like in the exchange would be the author's on their
+// own reply. A like that cannot be set is a warning, not a failed reply: the
+// reply is already posted.
 //
 // Every reply is posted with DEV's AI disclosure set. The run fails if DEV
 // recorded a different level, and warns if the API did not show the new
@@ -205,41 +206,69 @@ export async function run({
     return Promise.any([answered, dropped]).catch(() => null);
   }
 
-  // Likes the comment that was just answered, on the page postReply left
-  // open. Returns "liked" or "already liked".
-  async function likeComment(page, reply) {
-    // DEV's like button is a toggle, so pressing it on a comment the author
-    // already likes would take the like away. The page marks those buttons
-    // "reacted" once it has loaded the session's reactions.
-    await page
-      .locator('#comments-container[data-comments-initialized="true"]')
-      .waitFor({ state: "attached", timeout: wait.page });
-    const button = page.locator(`#button-for-comment-${parseInt(reply.comment_id, 26)}`);
-    if (await button.evaluate((element) => element.classList.contains("reacted"))) return "already liked";
+  // DEV shows comment ids in base 26; the page numbers its like buttons.
+  const likeButton = (page, idCode) => page.locator(`#button-for-comment-${parseInt(idCode, 26)}`);
 
+  // Presses a comment's like button until DEV says the like is in the wanted
+  // state: "create" for a like added, "destroy" for one taken away. The
+  // button is a toggle, so if the first press went the wrong way the second
+  // puts it right.
+  async function pressLike(page, button, want) {
     const isLike = (request) =>
       request.method() === "POST" && new URL(request.url()).pathname === "/reactions";
-    // DEV answers "create" for a like and "destroy" for one taken away. If
-    // the page was wrong about the like and the press removed it, press again.
     for (let press = 0; press < 2; press++) {
       const answered = page.waitForResponse((response) => isLike(response.request()), { timeout: wait.submit });
       answered.catch(() => {});
       await button.click();
       const response = await answered;
-      if (response.status() !== 200) throw new Error(`DEV refused the like (HTTP ${response.status()})`);
+      if (response.status() !== 200) throw new Error(`DEV refused (HTTP ${response.status()})`);
       const { result } = await response.json();
-      if (result === "create") return "liked";
+      if (result === want) return;
     }
-    throw new Error("DEV kept removing the like instead of adding it");
+    throw new Error(`DEV did not answer "${want}" to either press of the like button`);
   }
 
-  // The reply is posted either way, so a like that fails only warns.
-  async function likeAnswered(page, reply, label) {
+  // Likes the comment that was just answered, on the page postReply left
+  // open. Returns "liked" or "already liked".
+  async function likeComment(page, reply) {
+    // Pressing the button on a comment the author already likes would take
+    // the like away. The page marks those buttons "reacted" once it has
+    // loaded the session's reactions.
+    await page
+      .locator('#comments-container[data-comments-initialized="true"]')
+      .waitFor({ state: "attached", timeout: wait.page });
+    const button = likeButton(page, reply.comment_id);
+    if (await button.evaluate((element) => element.classList.contains("reacted"))) return "already liked";
+    await pressLike(page, button, "create");
+    return "liked";
+  }
+
+  // Takes DEV's automatic like off the reply just posted. DEV adds that like
+  // before it answers the submit, and the page then shows the new reply with
+  // its own like button.
+  async function unlikeOwnReply(page, idCode) {
+    const button = likeButton(page, idCode);
+    await button.waitFor({ state: "visible", timeout: wait.form });
+    await pressLike(page, button, "destroy");
+  }
+
+  // The reply is posted either way, so a like that cannot be set only warns.
+  async function settleLikes(page, reply, label, idCode) {
+    const firstLine = (error) => error.message.split("\n")[0];
     try {
       log.log(`${await likeComment(page, reply)}: ${label}`);
     } catch (error) {
       log.log(
-        `::warning title=DEV comment not liked::Replied to ${reply.comment_url}, but could not like the comment: ${error.message.split("\n")[0]}`,
+        `::warning title=DEV comment not liked::Replied to ${reply.comment_url}, but could not like the comment: ${firstLine(error)}`,
+      );
+    }
+    // A reply an earlier run posted is not on this page to unlike.
+    if (!idCode) return;
+    try {
+      await unlikeOwnReply(page, idCode);
+    } catch (error) {
+      log.log(
+        `::warning title=DEV reply still liked::${site}/comment/${idCode} is posted, but DEV's automatic like could not be taken off it: ${firstLine(error)}`,
       );
     }
   }
@@ -285,11 +314,11 @@ export async function run({
           // run posted this reply and the API had not caught up.
           counts.already_answered++;
           log.log(`already answered (DEV has this exact reply): ${label}`);
-          await likeAnswered(page, reply, label);
+          await settleLikes(page, reply, label);
           continue;
         }
         if (result.kind === "failed") throw new Error(result.reason);
-        await likeAnswered(page, reply, label);
+        await settleLikes(page, reply, label, result.idCode);
 
         // Posted. Only the disclosure is left to check, and only the public
         // API shows it.
