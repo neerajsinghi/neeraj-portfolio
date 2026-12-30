@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"neeraj-portfolio/backend/internal/content"
@@ -127,8 +129,13 @@ func (c *Client) PublishLinkedIn(ctx context.Context, bundle content.Bundle, tok
 		return Result{}, errors.New("linkedin post still contains {{CANONICAL_URL}}; publish the article first or set canonical_url")
 	}
 	headers := map[string]string{"Authorization": "Bearer " + token, "Linkedin-Version": version, "X-Restli-Protocol-Version": "2.0.0"}
+
+	// An article link in the post body costs reach, so it goes in the first
+	// comment and the body keeps only the text and hashtags.
+	text, link := linkedInText(bundle)
+	hashtags := bundle.LinkedInHashtags()
 	payload := map[string]any{
-		"author": authorURN, "commentary": escapeLittleText(bundle.LinkedIn), "visibility": "PUBLIC",
+		"author": authorURN, "commentary": linkedInCommentary(text, hashtags), "visibility": "PUBLIC",
 		"distribution":   map[string]any{"feedDistribution": "MAIN_FEED", "targetEntities": []any{}, "thirdPartyDistributionChannels": []any{}},
 		"lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": false,
 	}
@@ -136,24 +143,122 @@ func (c *Client) PublishLinkedIn(ctx context.Context, bundle content.Bundle, tok
 	// Images are an enhancement: if they cannot be uploaded, or LinkedIn
 	// rejects the post that carries them, the text post still goes out.
 	media, warning := c.uploadLinkedInImages(ctx, bundle.LinkedInImages(), authorURN, headers)
-	if len(media) > 0 {
-		if len(media) == 1 {
+	images := len(media)
+	var id string
+	var err error
+	if images > 0 {
+		if images == 1 {
 			payload["content"] = map[string]any{"media": media[0]}
 		} else {
 			payload["content"] = map[string]any{"multiImage": map[string]any{"images": media}}
 		}
-		id, err := c.createLinkedInPost(ctx, payload, headers)
-		if err == nil {
-			return Result{Platform: "linkedin", ID: id, URL: "https://www.linkedin.com/feed/update/" + id, Images: len(media), Warning: warning}, nil
+		if id, err = c.createLinkedInPost(ctx, payload, headers); err != nil {
+			warning = strings.TrimSpace(warning + " posted without images: " + err.Error() + ";")
+			delete(payload, "content")
+			images, id = 0, ""
 		}
-		warning = strings.TrimSpace(warning + " posted without images: " + err.Error())
-		delete(payload, "content")
 	}
-	id, err := c.createLinkedInPost(ctx, payload, headers)
+	if id == "" {
+		if id, err = c.createLinkedInPost(ctx, payload, headers); err != nil {
+			return Result{}, err
+		}
+	}
+
+	if link != "" {
+		// Commenting needs a permission some member tokens lack. The link must
+		// not be lost, so fall back to editing it into the post body.
+		if commentErr := c.commentOnLinkedInPost(ctx, id, authorURN, "Full write-up: "+link, headers); commentErr != nil {
+			withLink := linkedInCommentary(text+"\n\n"+link, hashtags)
+			if updateErr := c.updateLinkedInCommentary(ctx, id, withLink, headers); updateErr != nil {
+				warning = strings.TrimSpace(warning + " article link is missing from the post: comment failed (" + commentErr.Error() + ") and so did the edit (" + updateErr.Error() + ");")
+			} else {
+				warning = strings.TrimSpace(warning + " article link placed in the post body because the comment failed: " + commentErr.Error() + ";")
+			}
+		}
+	}
+	return Result{Platform: "linkedin", ID: id, URL: "https://www.linkedin.com/feed/update/" + id, Images: images, Warning: warning}, nil
+}
+
+var (
+	markdownBold    = regexp.MustCompile(`(\*\*|__)(.+?)(\*\*|__)`)
+	markdownLink    = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	markdownHeading = regexp.MustCompile(`(?m)^[ \t]*#{1,6}[ \t]+`)
+	markdownBullet  = regexp.MustCompile(`(?m)^[ \t]*[-*][ \t]+`)
+	spareBlankLines = regexp.MustCompile(`\n{3,}`)
+)
+
+// plainLinkedInText removes Markdown, which LinkedIn shows as literal symbols.
+func plainLinkedInText(text string) string {
+	text = markdownLink.ReplaceAllString(text, "$1 $2")
+	text = markdownBold.ReplaceAllString(text, "$2")
+	text = markdownHeading.ReplaceAllString(text, "")
+	text = markdownBullet.ReplaceAllString(text, "• ")
+	text = strings.ReplaceAll(text, "`", "")
+	return strings.TrimSpace(spareBlankLines.ReplaceAllString(text, "\n\n"))
+}
+
+// linkedInText returns the post body and, for an article bundle, the link to
+// publish separately. The link is taken out of the body wherever it appears.
+func linkedInText(bundle content.Bundle) (string, string) {
+	text := bundle.LinkedIn
+	link := ""
+	if bundle.Type != "linkedin" && bundle.CanonicalURL != "" {
+		link = bundle.CanonicalURL
+		text = strings.ReplaceAll(text, link, "")
+	}
+	return plainLinkedInText(text), link
+}
+
+// linkedInCommentary escapes the body for LinkedIn's "little" format and
+// appends hashtags as hashtag templates, the form that renders as real tags.
+func linkedInCommentary(text string, hashtags []string) string {
+	commentary := escapeLittleText(text)
+	if len(hashtags) == 0 {
+		return commentary
+	}
+	templates := make([]string, 0, len(hashtags))
+	for _, hashtag := range hashtags {
+		templates = append(templates, `{hashtag|\#|`+hashtag+`}`)
+	}
+	return commentary + "\n\n" + strings.Join(templates, " ")
+}
+
+func (c *Client) commentOnLinkedInPost(ctx context.Context, postURN, authorURN, text string, headers map[string]string) error {
+	endpoint := "https://api.linkedin.com/rest/socialActions/" + url.QueryEscape(postURN) + "/comments"
+	request, err := newJSONRequest(ctx, http.MethodPost, endpoint, map[string]any{
+		"actor": authorURN, "object": postURN, "message": map[string]any{"text": text},
+	})
 	if err != nil {
-		return Result{}, err
+		return err
 	}
-	return Result{Platform: "linkedin", ID: id, URL: "https://www.linkedin.com/feed/update/" + id, Warning: warning}, nil
+	return c.send(request, headers, "comment on LinkedIn post")
+}
+
+func (c *Client) updateLinkedInCommentary(ctx context.Context, postURN, commentary string, headers map[string]string) error {
+	request, err := newJSONRequest(ctx, http.MethodPost, "https://api.linkedin.com/rest/posts/"+url.QueryEscape(postURN),
+		map[string]any{"patch": map[string]any{"$set": map[string]any{"commentary": commentary}}})
+	if err != nil {
+		return err
+	}
+	request.Header.Set("X-RestLi-Method", "PARTIAL_UPDATE")
+	return c.send(request, headers, "update LinkedIn post")
+}
+
+// send performs a request whose response body is not needed.
+func (c *Client) send(request *http.Request, headers map[string]string, action string) error {
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(response.Body, 1024))
+		return fmt.Errorf("%s: HTTP %d: %s", action, response.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return nil
 }
 
 func (c *Client) createLinkedInPost(ctx context.Context, payload map[string]any, headers map[string]string) (string, error) {

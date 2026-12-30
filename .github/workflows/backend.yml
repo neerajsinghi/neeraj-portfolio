@@ -174,6 +174,10 @@ jobs:
           LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
           LINKEDIN_AUTHOR_URN: ${{ vars.LINKEDIN_AUTHOR_URN }}
           LINKEDIN_VERSION: ${{ vars.LINKEDIN_VERSION }}
+          # Optional: lets the backend rerun frontend.yml when a post is
+          # published from the admin console or the scheduled publisher.
+          FRONTEND_DEPLOY_TOKEN: ${{ secrets.FRONTEND_DEPLOY_TOKEN }}
+          FRONTEND_DEPLOY_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [ -z "$CONTENT_IMPORT_TOKEN" ]; then
@@ -233,6 +237,12 @@ jobs:
           put_optional "linkedin-access-token" "$LINKEDIN_ACCESS_TOKEN"
           put_optional "linkedin-author-urn" "$LINKEDIN_AUTHOR_URN"
           put_optional "linkedin-version" "$LINKEDIN_VERSION"
+          put_optional "frontend-deploy-token" "$FRONTEND_DEPLOY_TOKEN"
+          if [ -n "$FRONTEND_DEPLOY_TOKEN" ]; then
+            put_optional "frontend-deploy-repo" "$FRONTEND_DEPLOY_REPO"
+          else
+            echo "::warning::FRONTEND_DEPLOY_TOKEN is not set; admin and scheduled publishes will not rerun the frontend pipeline."
+          fi
 
           current=$(aws lambda get-function-configuration \
             --function-name "$LAMBDA_FUNCTION" \
@@ -247,6 +257,8 @@ jobs:
             --arg linkedin_token "$LINKEDIN_ACCESS_TOKEN" \
             --arg linkedin_author "$LINKEDIN_AUTHOR_URN" \
             --arg linkedin_version "$LINKEDIN_VERSION" \
+            --arg deploy_token "$FRONTEND_DEPLOY_TOKEN" \
+            --arg deploy_repo "$FRONTEND_DEPLOY_REPO" \
             '. + {
               CONTENT_IMPORT_TOKEN: $import_token,
               SCHEDULED_PUBLISH_TOKEN: $publish_token,
@@ -256,7 +268,10 @@ jobs:
               LINKEDIN_ACCESS_TOKEN: $linkedin_token,
               LINKEDIN_AUTHOR_URN: $linkedin_author,
               LINKEDIN_VERSION: $linkedin_version
-            }' <<<"$current")
+            } + (if $deploy_token == "" then {} else {
+              FRONTEND_DEPLOY_TOKEN: $deploy_token,
+              FRONTEND_DEPLOY_REPO: $deploy_repo
+            } end)' <<<"$current")
           jq -n --argjson variables "$updated" '{Variables: $variables}' > "$RUNNER_TEMP/lambda-environment.json"
           aws lambda update-function-configuration \
             --function-name "$LAMBDA_FUNCTION" \
