@@ -18,6 +18,7 @@ import (
 )
 
 func TestPendingDEVSkipsAnsweredAndOwnComments(t *testing.T) {
+	limited := 0
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/users/me":
@@ -29,6 +30,11 @@ func TestPendingDEVSkipsAnsweredAndOwnComments(t *testing.T) {
 				{"id":3,"title":"Quiet","url":"https://dev.to/neeraj/quiet","comments_count":0,"published_at":%q}]`,
 				time.Now().UTC().Format(time.RFC3339), time.Now().UTC().Format(time.RFC3339))
 		case request.URL.Path == "/comments" && request.URL.Query().Get("a_id") == "1":
+			// The first read is rate limited; it must be retried, not fatal.
+			if limited++; limited == 1 {
+				http.Error(writer, "Retry later", http.StatusTooManyRequests)
+				return
+			}
 			fmt.Fprint(writer, `[
 				{"id_code":"aa","body_html":"<p>Why not a mutex &amp; a map?</p>","user":{"username":"reader","name":"Reader One"},"children":[]},
 				{"id_code":"bb","body_html":"<p>Answered already</p>","user":{"username":"other"},"children":[
@@ -43,6 +49,7 @@ func TestPendingDEVSkipsAnsweredAndOwnComments(t *testing.T) {
 	defer server.Close()
 	client := NewClient(server.Client())
 	client.DEVBase = server.URL
+	client.DEVPause, client.DEVBackoff = 0, time.Millisecond
 
 	pending, err := client.PendingDEV(context.Background(), "key", time.Now().AddDate(0, 0, -30))
 	if err != nil {
