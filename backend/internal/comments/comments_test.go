@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -175,5 +177,28 @@ func TestDraftFillsRepliesAndSkips(t *testing.T) {
 	}
 	if drafted[2].Reply != "" || drafted[2].Note == "" {
 		t.Errorf("unexpected missing answer: %+v", drafted[2])
+	}
+}
+
+func TestKnownMergesDirectoriesAndIgnoresMissingOnes(t *testing.T) {
+	merged, declined := t.TempDir(), t.TempDir()
+	write := func(dir, name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(merged, "a.json", `{"replies":[{"platform":"devto","comment_id":"abc","comment":"hi","reply":"thanks"}]}`)
+	write(declined, "7.json", `{"replies":[{"platform":"linkedin","comment_id":"urn:li:comment:1","comment":"hi","reply":""}]}`)
+
+	known, err := Known(merged, declined, filepath.Join(merged, "missing"))
+	if err != nil {
+		t.Fatalf("Known() error = %v", err)
+	}
+	if len(known) != 2 || !known["devto|abc"] || !known["linkedin|urn:li:comment:1"] {
+		t.Fatalf("Known() = %v", known)
+	}
+	if known, err := Known(); err != nil || len(known) != 0 {
+		t.Fatalf("Known() with no directories = %v, %v", known, err)
 	}
 }

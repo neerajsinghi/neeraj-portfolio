@@ -6,7 +6,8 @@ name: Content - Comment Replies
 # and Content - Post Replies does the posting.
 #
 # While a reply pull request is open, new comments are added to it instead of
-# opening a second one.
+# opening a second one. Closing a reply pull request without merging declines
+# the whole batch: its comments are treated as handled and not drafted again.
 #
 # LinkedIn: reading comments needs the r_member_social permission, which
 # LinkedIn grants to few apps. Without it this run still handles DEV and says
@@ -77,6 +78,29 @@ jobs:
           done
           echo "LinkedIn posts on record: $(find "$RUNNER_TEMP/published" -name '*.json' | wc -l)"
 
+      - name: Collect declined reply batches
+        run: |
+          set -euo pipefail
+          # A batch closed without merging never reaches main, so its comments
+          # would look new on every run. Read each closed batch's reply file
+          # from the pull request's own ref, which outlives its branch.
+          mkdir -p "$RUNNER_TEMP/declined"
+          gh pr list --state closed --base main --limit 200 --json number,headRefName,isCrossRepository,mergedAt \
+            --jq '.[] | select(.isCrossRepository | not) | select(.mergedAt == null) | select(.headRefName | startswith("content/replies-")) | [.number, .headRefName] | @tsv' |
+          while IFS=$'\t' read -r number head; do
+            name="${head#content/replies-}"
+            if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+              continue
+            fi
+            if git fetch --quiet origin "refs/pull/$number/head" 2>/dev/null \
+              && git show "FETCH_HEAD:content/replies/$name.json" > "$RUNNER_TEMP/declined/$number.json" 2>/dev/null \
+              && jq -e '.replies | type == "array"' "$RUNNER_TEMP/declined/$number.json" > /dev/null 2>&1; then
+              echo "Declined batch #$number: $(jq '.replies | length' "$RUNNER_TEMP/declined/$number.json") comments will not be drafted again."
+            else
+              rm -f "$RUNNER_TEMP/declined/$number.json"
+            fi
+          done
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
@@ -97,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           go run ./cmd/content comments draft \
-            --output "../$REPLY_FILE" --known-dir ../content/replies \
+            --output "../$REPLY_FILE" --known-dir ../content/replies --known-dir "$RUNNER_TEMP/declined" \
             --publish-results "$RUNNER_TEMP/published" --repo-root .. | tee "$RUNNER_TEMP/summary.json"
           echo "drafted=$(jq -r '(.drafted + .skipped)' "$RUNNER_TEMP/summary.json")" >> "$GITHUB_OUTPUT"
           linkedin="$(jq -r '.linkedin' "$RUNNER_TEMP/summary.json")"
