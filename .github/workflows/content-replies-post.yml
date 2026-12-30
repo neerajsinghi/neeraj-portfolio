@@ -1,0 +1,119 @@
+name: Content - Post Replies
+
+# Posts an approved batch of comment replies. Merging a reply pull request from
+# Content - Comment Replies is the approval and starts this run.
+#
+# LinkedIn replies go through the API. DEV has no API for writing comments, so
+# DEV replies are posted by a headless browser signed in with the DEVTO_COOKIES
+# secret: the Cookie header copied from a signed-in dev.to tab. When that
+# session expires the DEV step fails and says so; replace the secret and re-run.
+#
+# Both steps check the live thread first and skip comments the author has
+# already answered, so re-running a batch never posts a reply twice.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "content/replies/**.json"
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "Reply file, for example content/replies/2026-03-24-0917.json"
+        required: true
+        type: string
+      dry_run:
+        description: "DEV: open each comment and type the reply, but do not submit. LinkedIn is skipped."
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: content-replies-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Find the approved reply files
+        id: files
+        env:
+          REQUESTED_FILE: ${{ inputs.file }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_FILE" ]]; then
+            files=("$REQUESTED_FILE")
+          else
+            mapfile -t files < <(git diff --name-only --diff-filter=AM "$BEFORE_SHA" "$GITHUB_SHA" -- 'content/replies/*.json')
+          fi
+          linkedin=0
+          devto=0
+          for file in "${files[@]}"; do
+            if [[ ! "$file" =~ ^content/replies/[A-Za-z0-9._-]+\.json$ || ! -f "$file" ]]; then
+              echo "Invalid reply file path: $file" >&2
+              exit 1
+            fi
+            linkedin=$((linkedin + $(jq '[.replies[] | select(.platform == "linkedin" and .reply != "")] | length' "$file")))
+            devto=$((devto + $(jq '[.replies[] | select(.platform == "devto" and .reply != "")] | length' "$file")))
+          done
+          printf '%s\n' "${files[@]}" > "$RUNNER_TEMP/files.txt"
+          echo "linkedin=$linkedin" >> "$GITHUB_OUTPUT"
+          echo "devto=$devto" >> "$GITHUB_OUTPUT"
+          echo "Replies to post: $linkedin on LinkedIn, $devto on DEV"
+
+      - uses: actions/setup-go@v5
+        if: steps.files.outputs.linkedin != '0' && inputs.dry_run != true
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Post LinkedIn replies
+        if: steps.files.outputs.linkedin != '0' && inputs.dry_run != true
+        working-directory: backend
+        env:
+          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
+          LINKEDIN_AUTHOR_URN: ${{ vars.LINKEDIN_AUTHOR_URN }}
+          LINKEDIN_VERSION: ${{ vars.LINKEDIN_VERSION }}
+        run: |
+          set -euo pipefail
+          while read -r file; do
+            go run ./cmd/content comments post --file "../$file"
+          done < "$RUNNER_TEMP/files.txt"
+
+      - uses: actions/setup-node@v4
+        # A LinkedIn failure must not hold back the DEV replies.
+        if: ${{ !cancelled() && steps.files.outputs.devto != '0' }}
+        with:
+          node-version: 22
+
+      - name: Post DEV replies
+        if: ${{ !cancelled() && steps.files.outputs.devto != '0' }}
+        working-directory: scripts/devto-reply
+        env:
+          DEVTO_COOKIES: ${{ secrets.DEVTO_COOKIES }}
+          DEVTO_API_KEY: ${{ secrets.DEVTO_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          while read -r file; do
+            node reply.mjs "$GITHUB_WORKSPACE/$file" "$RUNNER_TEMP/devto-reply"
+          done < "$RUNNER_TEMP/files.txt"
+
+      - name: Keep screenshots of failed DEV replies
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: devto-reply-failures
+          path: ${{ runner.temp }}/devto-reply
+          if-no-files-found: ignore
+          retention-days: 7

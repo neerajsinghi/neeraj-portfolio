@@ -52,3 +52,12 @@ jobs:
           # A post that went out degraded (no image, link not in a comment)
           # still succeeds; make that visible on the run.
           jq -r '.[] | select(.warning) | "::warning::\(.platform): \(.warning)"' "$RUNNER_TEMP/publish.json"
+          # Content - Comment Replies reads this to know which posts to watch.
+          jq -n --arg file "$BUNDLE_FILE" --slurpfile results "$RUNNER_TEMP/publish.json" '{file: $file, results: $results[0]}' > "$RUNNER_TEMP/publish-result.json"
+
+      - name: Record what was published
+        uses: actions/upload-artifact@v4
+        with:
+          name: publish-result
+          path: ${{ runner.temp }}/publish-result.json
+          retention-days: 30
