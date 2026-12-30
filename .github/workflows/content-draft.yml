@@ -95,6 +95,16 @@ jobs:
           topic="${INPUT_TOPIC:-}"
           kind="$KIND"
 
+          # Titles of the newest bundles of one kind, newest first. Bundle files
+          # are named by date, so sorting names is sorting by date; file mtimes
+          # are all "now" in a fresh checkout and say nothing about age.
+          recent_titles() {
+            local wanted="$1" limit="$2" file
+            while read -r file; do
+              jq -r --arg kind "$wanted" 'select((.type // "blog") == $kind) | .title' "$file" 2>/dev/null || true
+            done < <(find content/drafts -type f -name '*.json' | sort -r) | head -n "$limit" | paste -sd ';' - | sed 's/;/; /g'
+          }
+
           if [ -z "$topic" ] && [ "$kind" = "blog" ]; then
             pillars=(
               "Go runtime and internals: scheduler behavior, garbage collection, escape analysis, allocation, memory layout, reflection, or compiler tradeoffs"
@@ -115,21 +125,40 @@ jobs:
             # One blog a day: walk the pillar list in order.
             pillar_index=$(( (10#$day_of_year - 1) % ${#pillars[@]} ))
             pillar="${pillars[$pillar_index]}"
-            recent_titles="$(find content/drafts -type f -name '*.json' -mtime -90 -exec jq -r '.title' {} + 2>/dev/null | head -40 | tr '\n' '; ' || true)"
+            recent_titles="$(recent_titles blog 30 || true)"
             topic="Choose one narrow, advanced, production-focused article thesis within this pillar: $pillar. Ground the angle in Neeraj's background as a senior Go/backend engineer working across microservices, distributed systems, security, performance, MongoDB/Redis, AWS, containers, observability, SDKs, and backend AI integration. At least 70% of the article must be backend mechanics and tradeoffs. Prefer Go examples. Do not write a beginner tutorial, generic technology overview, career post, frontend article, or trend list. Avoid repeating these recent titles or their central thesis: ${recent_titles:-none}. Date context: $day"
           elif [ -z "$topic" ]; then
             li_pillars=(
-              "Career growth for backend/Go engineers: leveling up from mid to senior, technical decision-making, mentoring, or growing scope"
-              "Industry commentary: notable engineering trends, tooling shifts, or announcements relevant to backend/cloud/Go engineers"
-              "Engineering culture and team practices: code review culture, technical debt conversations, incident postmortems, or engineering standards"
-              "Personal engineering philosophy: lessons learned building production systems, hard-won lessons, or opinions on tradeoffs"
-              "Hiring and interviewing: what strong backend engineers demonstrate, how teams evaluate system design skills, or interview preparation insights"
+              "Why a specific code review habit (nitpicking style, rubber-stamping, review-by-diff-size) quietly damages a backend team"
+              "A widely repeated piece of microservices advice that is wrong more often than it is right, and when it does hold"
+              "What an on-call rotation reveals about a system's design that no architecture review does"
+              "The difference between an engineer who ships features and one who reduces the cost of the next ten features"
+              "A specific way retries, timeouts, or backpressure are commonly misconfigured and what the failure looks like"
+              "Why most technical debt conversations fail, and how to frame one so a product manager says yes"
+              "One thing about Go (error handling, interfaces, goroutine lifecycles, generics) that teams misuse at scale"
+              "What a system design interview answer reveals about whether someone has run production systems"
+              "When not to add a cache, a queue, or a new service, and what to do instead"
+              "How to write a design doc that actually changes a decision rather than documenting one already made"
+              "The gap between a metric that looks healthy and a system that is healthy, with a concrete example"
+              "What changes about backend work when part of the code is AI-generated: review, ownership, testing"
+              "A database decision (schema, index, transaction boundary, pagination) that is cheap on day one and expensive in year two"
+              "What a good incident review produces that a bad one does not, in one specific artifact"
+              "Why estimating backend work goes wrong, and the one question that makes estimates honest"
+              "How to say no to a requirement as a senior engineer without becoming the team's bottleneck"
+              "The security control backend teams skip most often (authz checks, secret rotation, rate limits) and why it bites"
+              "What mentoring actually costs a senior engineer, and the form of it that scales"
+              "A cloud cost surprise (egress, NAT, idle capacity, logging volume) and the design choice behind it"
+              "Boring technology versus new technology: the specific test for whether a new tool earns its place"
+              "What observability data is worth paying for, and what teams collect and never read"
+              "How API versioning and backwards compatibility decisions age, with one concrete rule"
+              "What separates a staff engineer's week from a senior engineer's week, concretely"
+              "A deployment or release practice (feature flags, canaries, migrations) that teams adopt without the part that makes it safe"
             )
             # One LinkedIn-only post a day: walk the pool in order.
             pillar_index=$(( (10#$day_of_year - 1) % ${#li_pillars[@]} ))
             pillar="${li_pillars[$pillar_index]}"
-            recent_titles="$(find content/drafts -type f -name '*.json' -mtime -60 -exec jq -r 'select(.type == "linkedin") | .title' {} + 2>/dev/null | head -20 | tr '\n' '; ' || true)"
-            topic="Write about this theme: $pillar. Avoid repeating these recent post topics: ${recent_titles:-none}. Date context: $day"
+            recent_titles="$(recent_titles linkedin 30 || true)"
+            topic="Write about this theme: $pillar. Pick one narrow angle inside it. These posts were published recently; do not reuse their topic, thesis, or framing, and pick a different angle if the theme overlaps one: ${recent_titles:-none}. Date context: $day"
           fi
 
           # The blog keeps the plain date name; the LinkedIn-only bundle gets a
