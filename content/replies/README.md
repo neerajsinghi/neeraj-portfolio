@@ -10,6 +10,11 @@ conversation and gets no draft, unless the reply mentions you on DEV. LinkedIn
 does not say which comment a reply answers, so in a thread you have not joined
 the draft answers the top comment and the replies under it are left alone.
 
+A LinkedIn reply always lands at the end of its thread. If someone has
+commented there since the reply was drafted, it is not posted, because it would
+read as an answer to the wrong comment; the posting run shows a warning and the
+newer comment gets its own draft on the next check.
+
 A batch arrives as a pull request. Before merging:
 
 - edit any `reply` text on the branch;

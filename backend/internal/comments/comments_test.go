@@ -137,9 +137,9 @@ func TestLinkedInPendingAndPost(t *testing.T) {
 
 	reply := pending[0]
 	reply.Reply = "Good question."
-	posted, err := client.PostLinkedIn(context.Background(), auth, reply)
-	if err != nil || !posted {
-		t.Fatalf("post: posted=%v err=%v", posted, err)
+	outcome, err := client.PostLinkedIn(context.Background(), auth, reply)
+	if err != nil || outcome != Posted {
+		t.Fatalf("post: outcome=%q err=%v", outcome, err)
 	}
 	if len(created) != 1 || created[0]["parentComment"] != top1 || created[0]["actor"] != me || created[0]["object"] != "urn:li:activity:9" {
 		t.Errorf("unexpected create body: %+v", created)
@@ -147,8 +147,8 @@ func TestLinkedInPendingAndPost(t *testing.T) {
 
 	// A thread the author already answered is never posted to again.
 	answered := Reply{Platform: PlatformLinkedIn, PostID: post, ParentID: top2, Object: "urn:li:activity:9", Reply: "Again"}
-	if posted, err := client.PostLinkedIn(context.Background(), auth, answered); err != nil || posted {
-		t.Errorf("answered thread: posted=%v err=%v", posted, err)
+	if outcome, err := client.PostLinkedIn(context.Background(), auth, answered); err != nil || outcome != AlreadyAnswered {
+		t.Errorf("answered thread: outcome=%q err=%v", outcome, err)
 	}
 	if len(created) != 1 {
 		t.Errorf("want 1 created comment, got %d", len(created))
@@ -258,5 +258,52 @@ func TestPendingLinkedInAnswersTheTopCommentOfAThreadTheAuthorHasNotJoined(t *te
 	}
 	if len(pending) != 1 || pending[0].CommentID != thread || pending[0].Comment != "Does this hold under load?" {
 		t.Fatalf("want the top-level comment only, got %+v", pending)
+	}
+}
+
+func TestThreadStateHoldsRepliesTheThreadHasMovedPast(t *testing.T) {
+	const top, first, second = "urn:top", "urn:first", "urn:second"
+	reader := func(urn string) linkedInComment { return linkedInComment{Actor: "urn:li:person:a", CommentURN: urn} }
+	other := func(urn string) linkedInComment { return linkedInComment{Actor: "urn:li:person:b", CommentURN: urn} }
+	mine := linkedInComment{Actor: me, CommentURN: "urn:mine"}
+	toTop := Reply{ParentID: top, CommentID: top}
+	toFirst := Reply{ParentID: top, CommentID: first}
+
+	for name, test := range map[string]struct {
+		children []linkedInComment
+		reply    Reply
+		want     Outcome
+	}{
+		"top comment, empty thread":                 {nil, toTop, Posted},
+		"top comment, readers replied to it":        {[]linkedInComment{other(first), reader(second)}, toTop, Posted},
+		"top comment, author answered since":        {[]linkedInComment{mine}, toTop, AlreadyAnswered},
+		"top comment, author joined, reader newer":  {[]linkedInComment{mine, reader(first)}, toTop, Superseded},
+		"old file without comment_id":               {[]linkedInComment{other(first)}, Reply{ParentID: top}, Posted},
+		"nested comment still newest":               {[]linkedInComment{mine, reader(first)}, toFirst, Posted},
+		"nested comment, newer comment by a reader": {[]linkedInComment{mine, reader(first), other(second)}, toFirst, Superseded},
+		"nested comment, same reader wrote again":   {[]linkedInComment{mine, reader(first), reader(second)}, toFirst, Superseded},
+		"nested comment, author answered since":     {[]linkedInComment{mine, reader(first), mine}, toFirst, AlreadyAnswered},
+		"nested comment deleted, author has last":   {[]linkedInComment{mine}, toFirst, AlreadyAnswered},
+		"nested comment deleted, thread now empty":  {nil, toFirst, Superseded},
+	} {
+		if got := threadState(test.children, me, test.reply); got != test.want {
+			t.Errorf("%s: got %q, want %q", name, got, test.want)
+		}
+	}
+}
+
+func TestPostLinkedInDoesNotPostASupersededReply(t *testing.T) {
+	var created []map[string]any
+	server := linkedInServer(t, &created)
+	defer server.Close()
+	client := NewClient(server.Client())
+	client.LinkedInBase = server.URL
+	auth := LinkedInAuth{Token: "t", AuthorURN: me, Version: "202601"}
+
+	// Written for a comment that is no longer the newest in its thread.
+	stale := Reply{Platform: PlatformLinkedIn, PostID: post, ParentID: top3, CommentID: "urn:li:comment:(urn:li:activity:9,29)", Object: "urn:li:activity:9", Reply: "Late"}
+	outcome, err := client.PostLinkedIn(context.Background(), auth, stale)
+	if err != nil || outcome != Superseded || len(created) != 0 {
+		t.Fatalf("outcome=%q err=%v created=%d, want superseded and nothing posted", outcome, err, len(created))
 	}
 }

@@ -208,23 +208,28 @@ func postReplies(ctx context.Context, args []string) error {
 		return err
 	}
 	client := comments.NewClient(nil)
-	posted, already, failed := 0, 0, 0
+	posted, already, superseded, failed := 0, 0, 0, 0
 	for _, reply := range replies.Replies {
 		if reply.Platform != comments.PlatformLinkedIn || strings.TrimSpace(reply.Reply) == "" {
 			continue
 		}
-		created, err := client.PostLinkedIn(ctx, linkedInAuth(), reply)
+		outcome, err := client.PostLinkedIn(ctx, linkedInAuth(), reply)
 		switch {
 		case err != nil:
 			failed++
 			fmt.Fprintf(os.Stderr, "content: reply to %s failed: %v\n", reply.CommentID, err)
-		case created:
+		case outcome == comments.Posted:
 			posted++
+		case outcome == comments.Superseded:
+			// Not a failure: the newer comment gets its own draft on the
+			// next comment check.
+			superseded++
+			fmt.Fprintf(os.Stderr, "content: reply to %s not posted: the thread has newer comments, so it would read as an answer to the wrong one\n", reply.CommentID)
 		default:
 			already++
 		}
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(map[string]int{"posted": posted, "already_answered": already, "failed": failed}); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]int{"posted": posted, "already_answered": already, "superseded": superseded, "failed": failed}); err != nil {
 		return err
 	}
 	if failed > 0 {
