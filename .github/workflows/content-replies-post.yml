@@ -9,8 +9,8 @@ name: Content - Post Replies
 # session expires the DEV step fails and says so; replace the secret and re-run.
 #
 # DEV replies are posted with DEV's AI disclosure set to "some_ai": a model
-# drafted them and the author approved them. The step fails if DEV did not
-# record it. The repository variable DEVTO_AI_DISCLOSURE overrides the level.
+# drafted them and the author approved them. The step fails if DEV recorded a
+# different level, and warns if DEV's API was too slow to check. The repository variable DEVTO_AI_DISCLOSURE overrides the level.
 #
 # Both steps check the live thread first and skip comments the author has
 # already answered, so re-running a batch never posts a reply twice.
