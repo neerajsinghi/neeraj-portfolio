@@ -170,8 +170,10 @@ func sleep(ctx context.Context, wait time.Duration) error {
 }
 
 // PendingDEV returns comments on the author's articles published within the
-// window that the author has not replied to. A comment counts as answered
-// once one of its direct replies is the author's.
+// window that are addressed to the author and that the author has not replied
+// to. A comment counts as answered once one of its direct replies is the
+// author's. A reader's reply to another reader is their conversation and is
+// left alone, unless it mentions the author.
 func (c *Client) PendingDEV(ctx context.Context, apiKey string, since time.Time) ([]Reply, error) {
 	if apiKey == "" {
 		return nil, errors.New("DEVTO_API_KEY is required")
@@ -205,7 +207,7 @@ func (c *Client) PendingDEV(ctx context.Context, apiKey string, since time.Time)
 		if article.Description != "" {
 			postText += "\n\n" + article.Description
 		}
-		collectDEV(tree, me.Username, func(comment devComment) {
+		collectDEV(tree, "", me.Username, func(comment devComment) {
 			pending = append(pending, Reply{
 				Platform: PlatformDEV, PostID: fmt.Sprint(article.ID), PostTitle: article.Title, PostURL: article.URL,
 				CommentID:  comment.IDCode,
@@ -218,10 +220,15 @@ func (c *Client) PendingDEV(ctx context.Context, apiKey string, since time.Time)
 	return pending, nil
 }
 
-func collectDEV(tree []devComment, me string, add func(devComment)) {
+// collectDEV walks a comment tree. parent is the username of the comment the
+// tree's comments reply to: "" at the top level, where they reply to the
+// article, and also under a deleted comment, where nobody can say.
+func collectDEV(tree []devComment, parent, me string, add func(devComment)) {
 	for _, comment := range tree {
+		text := strings.TrimSpace(PlainText(comment.BodyHTML))
+		toAuthor := parent == "" || strings.EqualFold(parent, me) || mentions(text, me)
 		// Deleted and hidden comments come back without an author or body.
-		if comment.User.Username != "" && !strings.EqualFold(comment.User.Username, me) && strings.TrimSpace(PlainText(comment.BodyHTML)) != "" {
+		if toAuthor && comment.User.Username != "" && !strings.EqualFold(comment.User.Username, me) && text != "" {
 			answered := false
 			for _, child := range comment.Children {
 				if strings.EqualFold(child.User.Username, me) {
@@ -233,8 +240,28 @@ func collectDEV(tree []devComment, me string, add func(devComment)) {
 				add(comment)
 			}
 		}
-		collectDEV(comment.Children, me, add)
+		collectDEV(comment.Children, comment.User.Username, me, add)
 	}
+}
+
+// mentions reports whether text contains @username as a whole handle.
+func mentions(text, username string) bool {
+	text, handle := strings.ToLower(text), "@"+strings.ToLower(username)
+	for start := 0; ; {
+		at := strings.Index(text[start:], handle)
+		if at < 0 {
+			return false
+		}
+		end := start + at + len(handle)
+		if end == len(text) || !isHandleChar(text[end]) {
+			return true
+		}
+		start = end
+	}
+}
+
+func isHandleChar(char byte) bool {
+	return char == '_' || char >= '0' && char <= '9' || char >= 'a' && char <= 'z'
 }
 
 var (
@@ -330,10 +357,15 @@ func (c *Client) linkedInComments(ctx context.Context, target string, auth Linke
 	return page.Elements, nil
 }
 
-// PendingLinkedIn returns the comment threads on the given posts where the
-// last word is not the author's. LinkedIn threads are two levels deep: the
-// reply always nests under the top-level comment and answers the newest
-// comment in that thread.
+// PendingLinkedIn returns the comment threads on the given posts that are
+// waiting for the author. LinkedIn threads are two levels deep and do not say
+// which comment a reply answers, so:
+//   - a thread the author has not joined is answered at its top-level
+//     comment; the replies under it are readers talking to that reader;
+//   - a thread the author has joined is pending when its newest comment is
+//     not the author's, and that newest comment is the one answered.
+//
+// The reply always nests under the top-level comment.
 func (c *Client) PendingLinkedIn(ctx context.Context, auth LinkedInAuth, posts []Post) ([]Reply, error) {
 	if err := auth.valid(); err != nil {
 		return nil, err
@@ -351,7 +383,11 @@ func (c *Client) PendingLinkedIn(ctx context.Context, auth LinkedInAuth, posts [
 				if err != nil {
 					return pending, fmt.Errorf("read replies to %s: %w", top.CommentURN, err)
 				}
-				if len(children) > 0 {
+				joined := false
+				for _, child := range children {
+					joined = joined || child.Actor == auth.AuthorURN
+				}
+				if joined {
 					last = children[len(children)-1]
 				}
 			}
