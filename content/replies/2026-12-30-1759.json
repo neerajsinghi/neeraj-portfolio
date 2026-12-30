@@ -1,0 +1,65 @@
+{
+  "created_at": "2026-12-30T18:00:34Z",
+  "replies": [
+    {
+      "platform": "devto",
+      "post_id": "4827671",
+      "post_title": "Event Stream Partitioning Under Skewed Key Distribution: Rebalancing Mechanics, Consumer Lag, and the Hot Partition Trap",
+      "post_url": "https://dev.to/neeraj_singhi_golang/event-stream-partitioning-under-skewed-key-distribution-rebalancing-mechanics-consumer-lag-and-55p2",
+      "comment_id": "3h60l",
+      "comment_url": "https://dev.to/suppdevbot/comment/3h60l",
+      "author": "DEV SUPPORTS",
+      "comment": "You need to verify your account.\n\n    Enter fullscreen mode\n    \n\n    Exit fullscreen mode\n    \n\ntr.ee/dev-to",
+      "reply": "",
+      "note": "Spam/phishing attempt, not a genuine comment on the post."
+    },
+    {
+      "platform": "devto",
+      "post_id": "4817002",
+      "post_title": "mTLS Identity Propagation in Go Microservices: Certificate Chains, SPIFFE SVIDs, and the Trust Boundary Collapse Problem",
+      "post_url": "https://dev.to/neeraj_singhi_golang/mtls-identity-propagation-in-go-microservices-certificate-chains-spiffe-svids-and-the-trust-4gae",
+      "comment_id": "3hcfc",
+      "comment_url": "https://dev.to/ywnigcsmku2m/comment/3hcfc",
+      "author": "ywnigcsmku2m",
+      "comment": "Bài viết chạm đúng vào điểm đau lớn nhất khi scale mTLS qua nhiều hop: identity context bị mất dần khi không có cơ chế propagate SVID một cách explicit. Ở production, mình hay thấy team config InsecureSkipVerify: true cho \"internal\" calls vì mệt xử lý cert rotation, dẫn đến trust boundary collapse ngay từ service thứ 2.\n\nVề SPIFFE SVID: TTL ngắn (1h hoặc ít hơn) là bắt buộc, nhưng Go's crypto/tls không auto-reload rotated certs — phải tự implement GetClientCertificate/GetCertificate callback hook vào SPIRE agent socket hoặc dùng spiffe-go wrapper. Mình từng debug một incident nơi service A giữ SVID cũ 4h sau khi rotated vì tls.Config được cache ở http.Transport level, dẫn đến handshake fail lặng lẽ ở downstream.\n\nCertificate chain validation cũng là hố: nhiều team chỉ verify leaf cert mà bỏ qua intermediate CA chain, khiến attacker có thể inject cert do compromised intermediate sign. Phải enforce RootCAs pool chứa full bundle từ SPIRE trust domain, không dùng system pool.\n\nMột pattern hay quên: propagating X-SPIFFE-ID header beside mTLS để application layer có thể authorize mà không cần parse cert again. Nhưng header này phải được strip/verify ở edge proxy (Envoy/Traefik) — không bao giờ trust client-sent header.\n\nGo 1.22+ có `tls.Config.VerifyPeer (site: labagent .tech)",
+      "reply": "",
+      "note": "Declined by the author: the comment looks machine-generated."
+    },
+    {
+      "platform": "devto",
+      "post_id": "4817002",
+      "post_title": "mTLS Identity Propagation in Go Microservices: Certificate Chains, SPIFFE SVIDs, and the Trust Boundary Collapse Problem",
+      "post_url": "https://dev.to/neeraj_singhi_golang/mtls-identity-propagation-in-go-microservices-certificate-chains-spiffe-svids-and-the-trust-4gae",
+      "comment_id": "3he04",
+      "comment_url": "https://dev.to/cubl9snp71hm/comment/3he04",
+      "author": "cubl9snp71hm",
+      "comment": "Bài viết chạm đúng vào điểm đau của nhiều team khi scale mTLS: identity propagation không chỉ là verify cert ở hop tiếp theo, mà là maintain chain of trust xuyên suốt call chain. \n\nVề SPIFFE SVID — thực tế thấy nhiều nơi rotate SVID quá aggressive (5-10p) mà workload lại long-lived, dẫn đến cert expiry mid-request khi call chain dài. Giải pháp thực tế hơn là dùng short-lived SVID cho outbound mTLS nhưng cache verified identity ở inbound side với TTL hợp lý, tránh re-verify mỗi hop.\n\nTrust boundary collapse thường xảy ra khi service A trust service B, B trust C, nhưng A không verify identity của C — chỉ thấy cert của B valid. Pattern an toàn hơn: mỗi service attach verified peer identity vào header (như x-forwarded-spiffe-id) và downstream enforce policy dựa trên original identity, không phải identity của immediate caller. Cần combine với OPA/Gatekeeper ở sidecar để reject khi chain broken.\n\nMột điểm ít nói: certificate transparency log cho internal CA. Nếu không log issuance, attacker compromise intermediate CA vẫn issue valid SVID mà không bị detect. Cert-manager + SPIRE có thể config audit logging, nhưng ít team bật mặc định.\n\nGo 1.22+ crypto/tls đã support VerifyPeerCertificate callback cho custom verification logic — dùng cái này thay vì parse cert thủ công trong handler, tránh footgun khi cert chain thay đổi PS: the tool I meant is on labagent .tech",
+      "reply": "",
+      "note": "Declined by the author: the comment looks machine-generated."
+    },
+    {
+      "platform": "devto",
+      "post_id": "4638370",
+      "post_title": "WebAssembly Component Model in Go Backends: Sandboxed Plugin Execution, Host ABI Design, and the Isolation Tradeoff",
+      "post_url": "https://dev.to/neeraj_singhi_golang/webassembly-component-model-in-go-backends-sandboxed-plugin-execution-host-abi-design-and-the-5227",
+      "comment_id": "3emf9",
+      "comment_url": "https://dev.to/roscoelangosh987/comment/3emf9",
+      "author": "Roscoe_Langosh",
+      "comment": "Land your next job faster with automated applications\n\nSelect your role, upload your CV, and let AI do the rest\n\nMore applications, more opportunities, less effort\n\ntinyurl.com/ykka56ap",
+      "reply": "",
+      "note": "Spam/off-topic promotion unrelated to the post."
+    },
+    {
+      "platform": "devto",
+      "post_id": "4621911",
+      "post_title": "SQS Backpressure Against ECS: Queue Depth Scaling, Visibility Timeout Mechanics, and the Overload Boundary",
+      "post_url": "https://dev.to/neeraj_singhi_golang/sqs-backpressure-against-ecs-queue-depth-scaling-visibility-timeout-mechanics-and-the-overload-5406",
+      "comment_id": "3ehj4",
+      "comment_url": "https://dev.to/daltonblock90580/comment/3ehj4",
+      "author": "Dalton_Block90",
+      "comment": "Forget server setup\n\nConnect Twitter and 50+ tools into ready-to-use APIs.\n\nStart shipping faster now\n\ntinu.be/lWwRAEbUM",
+      "reply": "",
+      "note": "Spam/off-topic promotion unrelated to the post."
+    }
+  ]
+}
