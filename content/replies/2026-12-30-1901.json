@@ -1,0 +1,16 @@
+{
+  "created_at": "2026-12-30T19:01:50Z",
+  "replies": [
+    {
+      "platform": "devto",
+      "post_id": "5411090",
+      "post_title": "Stopping Prompt Injection at the Model Gateway",
+      "post_url": "https://dev.to/neeraj_singhi_golang/prompt-injection-at-the-gateway-layer-request-normalization-policy-enforcement-and-the-trust-2cjc",
+      "comment_id": "4313m",
+      "comment_url": "https://dev.to/obsidianstudio/comment/4313m",
+      "author": "OBSIDIAN Studio",
+      "comment": "That is the section I would read first — tool results re-entering through the same normalizer is where the threat model usually stops. One addition for it: a tool result that is itself a path or an identifier should be compared against the skeleton too, while the forwarded copy keeps the original bytes so the hash downstream still matches; if the model then acts on the skeleton, the action carries the original identifier. Also worth stating that the UTS #39 mapping has a confusable-only mode and a whole-script mode, and the stricter one flags legitimate mixed-script text, so record which mode produced the verdict.",
+      "reply": "The point about path and identifier values in tool results is a real gap worth closing — running the skeleton comparison on those fields while preserving the original bytes for downstream hashing is a cleaner split than I described. On the UTS #39 mode distinction, you are right that whole-script mode will produce false positives on legitimate mixed-script input, so logging which mode triggered the verdict is essential for tuning and for giving operators enough context to appeal a block. I will add both of those to the section."
+    }
+  ]
+}
