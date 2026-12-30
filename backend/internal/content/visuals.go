@@ -24,16 +24,13 @@ import (
 )
 
 const (
-	// The canvas is 1500x630, DEV's 1000:420 cover ratio, so DEV shows it
-	// uncropped. All text stays inside the centred 1200x630 area, which is
-	// what a 1.91:1 link-preview crop keeps.
-	coverWidth     = 1500
-	coverHeight    = 630
+	// An article cover is 1500x630, DEV's 1000:420 cover ratio, so DEV shows
+	// it uncropped. A LinkedIn-only cover stays 1200x630, the 1.91:1 shape
+	// LinkedIn shows largest. Text always sits in a centred 1200x630 area.
+	coverWideWidth = 1500
 	coverSafeWidth = 1200
+	coverHeight    = 630
 	coverMargin    = 80
-	// coverLeft and coverRight bound the text column.
-	coverLeft  = (coverWidth-coverSafeWidth)/2 + coverMargin
-	coverRight = coverWidth - coverLeft
 	// coverFooterGap is the least space kept between the byline and the tags.
 	coverFooterGap = 48
 )
@@ -86,7 +83,7 @@ func RenderVisuals(ctx context.Context, bundle Bundle, options RenderOptions) (B
 			headline = bundle.ImageHeadline
 		}
 	}
-	cover, err := CoverPNG(headline, kicker, bundle.Tags)
+	cover, err := CoverPNG(headline, kicker, bundle.Tags, bundle.Type != "linkedin")
 	if err != nil {
 		return Bundle{}, nil, fmt.Errorf("draw cover: %w", err)
 	}
@@ -173,9 +170,10 @@ func MermaidCLI(ctx context.Context, source, outputPath string) error {
 	return nil
 }
 
-// CoverPNG draws a 1500x630 title card. That is DEV's cover ratio, and the
-// text sits in the centred 1200x630 area so a link-preview crop loses none.
-func CoverPNG(headline, kicker string, tags []string) ([]byte, error) {
+// CoverPNG draws a title card: 1500x630 when wide, DEV's cover ratio, and
+// 1200x630 otherwise. Either way the text sits in a centred 1200x630 area,
+// so a 1.91:1 link-preview crop of the wide card loses none of it.
+func CoverPNG(headline, kicker string, tags []string, wide bool) ([]byte, error) {
 	headline = strings.Join(strings.Fields(headline), " ")
 	if headline == "" {
 		return nil, errors.New("headline is required")
@@ -189,27 +187,35 @@ func CoverPNG(headline, kicker string, tags []string) ([]byte, error) {
 		return nil, err
 	}
 
-	canvas := image.NewRGBA(image.Rect(0, 0, coverWidth, coverHeight))
+	width := coverSafeWidth
+	if wide {
+		width = coverWideWidth
+	}
+	// left and right bound the text column.
+	left := (width-coverSafeWidth)/2 + coverMargin
+	right := width - left
+
+	canvas := image.NewRGBA(image.Rect(0, 0, width, coverHeight))
 	for y := 0; y < coverHeight; y++ {
 		shade := blend(coverBackgroundTop, coverBackgroundBottom, float64(y)/float64(coverHeight-1))
-		draw.Draw(canvas, image.Rect(0, y, coverWidth, y+1), image.NewUniform(shade), image.Point{}, draw.Src)
+		draw.Draw(canvas, image.Rect(0, y, width, y+1), image.NewUniform(shade), image.Point{}, draw.Src)
 	}
-	draw.Draw(canvas, image.Rect(0, 0, coverWidth, 10), image.NewUniform(coverTeal), image.Point{}, draw.Src)
-	draw.Draw(canvas, image.Rect(coverLeft, 150, coverLeft+72, 156), image.NewUniform(coverAmber), image.Point{}, draw.Src)
+	draw.Draw(canvas, image.Rect(0, 0, width, 10), image.NewUniform(coverTeal), image.Point{}, draw.Src)
+	draw.Draw(canvas, image.Rect(left, 150, left+72, 156), image.NewUniform(coverAmber), image.Point{}, draw.Src)
 
 	small, err := newFace(mono, 26)
 	if err != nil {
 		return nil, err
 	}
 	defer small.Close()
-	drawText(canvas, small, coverTeal, coverLeft, 120, kicker)
+	drawText(canvas, small, coverTeal, left, 120, kicker)
 	const byline = "Neeraj Singhi  ·  neerajsinghi.com"
-	drawText(canvas, small, coverMuted, coverLeft, coverHeight-70, byline)
+	drawText(canvas, small, coverMuted, left, coverHeight-70, byline)
 	// Tags sit right-aligned on the byline's row and must stop short of it.
-	room := coverRight - coverLeft - font.MeasureString(small, byline).Ceil() - coverFooterGap
+	room := right - left - font.MeasureString(small, byline).Ceil() - coverFooterGap
 	if label := tagLine(small, tags, room); label != "" {
 		width := font.MeasureString(small, label).Ceil()
-		drawText(canvas, small, coverAmber, coverRight-width, coverHeight-70, label)
+		drawText(canvas, small, coverAmber, right-width, coverHeight-70, label)
 	}
 
 	// Shrink the headline until it fits the space between kicker and footer.
@@ -219,7 +225,7 @@ func CoverPNG(headline, kicker string, tags []string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		lines := wrapText(face, headline, coverRight-coverLeft)
+		lines := wrapText(face, headline, right-left)
 		lineHeight := int(size * 1.22)
 		if len(lines)*lineHeight <= bottom-top || size == 34 {
 			if limit := (bottom - top) / lineHeight; len(lines) > limit {
@@ -228,7 +234,7 @@ func CoverPNG(headline, kicker string, tags []string) ([]byte, error) {
 			}
 			baseline := top + (bottom-top-len(lines)*lineHeight)/2 + int(size)
 			for index, line := range lines {
-				drawText(canvas, face, coverText, coverLeft, baseline+index*lineHeight, line)
+				drawText(canvas, face, coverText, left, baseline+index*lineHeight, line)
 			}
 			face.Close()
 			break
