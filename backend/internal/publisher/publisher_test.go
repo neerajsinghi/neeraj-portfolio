@@ -219,6 +219,28 @@ func TestPublishLinkedInStripsMarkdownAndAddsHashtags(t *testing.T) {
 	}
 }
 
+func TestPlainLinkedInTextRemovesMarkdown(t *testing.T) {
+	for _, test := range []struct{ name, in, want string }{
+		{"bold", "**Bold lead.** Rest.", "Bold lead. Rest."},
+		{"italic", "An *italic* word and a _second_ one.", "An italic word and a second one."},
+		{"adjacent italics", "*one* *two* _three_ _four_", "one two three four"},
+		{"bold italic", "***both*** done", "both done"},
+		{"strikethrough", "~~old~~ new", "old new"},
+		{"quote", "> a quoted line\n> second", "a quoted line\nsecond"},
+		{"image", "Before.\n\n![diagram](https://example.com/a.png)\n\nAfter.", "Before.\n\nAfter."},
+		{"link", "See [the docs](https://example.com/docs).", "See the docs https://example.com/docs."},
+		{"heading and rule", "## Title\n\n---\n\nBody", "Title\n\nBody"},
+		{"bullets", "- dash\n* star\n  - nested\n1. numbered", "• dash\n• star\n• nested\n1. numbered"},
+		{"code", "Use `ctx.Done()`:\n```go\nx := 1\n```\nDone.", "Use ctx.Done():\nx := 1\nDone."},
+		{"symbols that are not Markdown", "snake_case_name, 2 * 3 * 4, a_b and x*y stay; 5 > 3.", "snake_case_name, 2 * 3 * 4, a_b and x*y stay; 5 > 3."},
+		{"plain text", "Hook line.\n\nSecond paragraph.", "Hook line.\n\nSecond paragraph."},
+	} {
+		if got := plainLinkedInText(test.in); got != test.want {
+			t.Errorf("%s:\n got %q\nwant %q", test.name, got, test.want)
+		}
+	}
+}
+
 func blogLinkBundle() content.Bundle {
 	return content.Bundle{
 		Type: "blog", CanonicalURL: "https://neerajsinghi.com/blogs/x", Hashtags: []string{"golang"},

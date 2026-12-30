@@ -203,19 +203,39 @@ func (c *Client) PublishLinkedIn(ctx context.Context, bundle content.Bundle, tok
 }
 
 var (
-	markdownBold    = regexp.MustCompile(`(\*\*|__)(.+?)(\*\*|__)`)
+	markdownFence   = regexp.MustCompile("(?m)^[ \\t]*```[A-Za-z0-9_+-]*[ \\t]*\\n?")
+	markdownImage   = regexp.MustCompile(`!\[[^\]]*\]\((https?://[^)\s]+)\)`)
 	markdownLink    = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	markdownBold    = regexp.MustCompile(`(\*\*|__)(.+?)(\*\*|__)`)
+	markdownStrike  = regexp.MustCompile(`~~(.+?)~~`)
+	markdownRule    = regexp.MustCompile(`(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$`)
 	markdownHeading = regexp.MustCompile(`(?m)^[ \t]*#{1,6}[ \t]+`)
+	markdownQuote   = regexp.MustCompile(`(?m)^[ \t]*>[ \t]?`)
 	markdownBullet  = regexp.MustCompile(`(?m)^[ \t]*[-*][ \t]+`)
-	spareBlankLines = regexp.MustCompile(`\n{3,}`)
+	// Emphasis counts only when the markers hug the text and sit at word
+	// edges, so snake_case names and "2 * 3" keep their symbols.
+	markdownStarEmphasis  = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*($|[^\w*])`)
+	markdownUnderEmphasis = regexp.MustCompile(`(^|[^\w_])_([^\s_](?:[^_\n]*[^\s_])?)_($|[^\w_])`)
+	spareBlankLines       = regexp.MustCompile(`\n{3,}`)
 )
 
 // plainLinkedInText removes Markdown, which LinkedIn shows as literal symbols.
 func plainLinkedInText(text string) string {
+	text = markdownFence.ReplaceAllString(text, "")
+	text = markdownImage.ReplaceAllString(text, "")
 	text = markdownLink.ReplaceAllString(text, "$1 $2")
 	text = markdownBold.ReplaceAllString(text, "$2")
+	text = markdownStrike.ReplaceAllString(text, "$1")
+	text = markdownRule.ReplaceAllString(text, "")
 	text = markdownHeading.ReplaceAllString(text, "")
+	text = markdownQuote.ReplaceAllString(text, "")
 	text = markdownBullet.ReplaceAllString(text, "• ")
+	// A match takes the character after its closing marker, so a second pass
+	// catches emphasis that starts right there ("*one* *two*").
+	for pass := 0; pass < 2; pass++ {
+		text = markdownStarEmphasis.ReplaceAllString(text, "$1$2$3")
+		text = markdownUnderEmphasis.ReplaceAllString(text, "$1$2$3")
+	}
 	text = strings.ReplaceAll(text, "`", "")
 	return strings.TrimSpace(spareBlankLines.ReplaceAllString(text, "\n\n"))
 }
