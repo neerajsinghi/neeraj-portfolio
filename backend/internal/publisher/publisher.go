@@ -74,14 +74,14 @@ func (c *Client) PublishDEV(ctx context.Context, bundle content.Bundle, apiKey s
 		return Result{}, errors.New("DEVTO_API_KEY is required")
 	}
 	article := map[string]any{
-		"title": bundle.Title, "body_markdown": bundle.Article, "published": publish,
+		"title": bundle.Title, "body_markdown": content.StripLeadingTitle(bundle.Article), "published": publish,
 		"description": bundle.Description, "tags": strings.Join(bundle.Tags, ","),
 	}
 	if bundle.CanonicalURL != "" {
 		article["canonical_url"] = bundle.CanonicalURL
 	}
-	if bundle.Cover != nil && bundle.Cover.URL != "" {
-		article["main_image"] = bundle.Cover.URL
+	if cover := devCoverURL(bundle); cover != "" {
+		article["main_image"] = cover
 	}
 	payload := map[string]any{"article": article}
 	request, err := newJSONRequest(ctx, http.MethodPost, "https://dev.to/api/articles", payload)
@@ -99,6 +99,24 @@ func (c *Client) PublishDEV(ctx context.Context, bundle content.Bundle, apiKey s
 		return Result{}, fmt.Errorf("publish DEV article: %w", err)
 	}
 	return Result{Platform: "devto", ID: fmt.Sprint(response.ID), URL: response.URL, Draft: !publish}, nil
+}
+
+// siteBlogPrefix is where published posts live; each one serves a generated
+// title card at <post URL>/opengraph-image.
+const siteBlogPrefix = "https://neerajsinghi.com/blogs/"
+
+// devCoverURL picks the DEV cover: the bundle's rendered cover card, or the
+// site's Open Graph card for posts that have none (anything written in the
+// admin console or published by the scheduler), so no article ships bare.
+func devCoverURL(bundle content.Bundle) string {
+	if bundle.Cover != nil && bundle.Cover.URL != "" {
+		return bundle.Cover.URL
+	}
+	canonical := strings.TrimRight(bundle.CanonicalURL, "/")
+	if strings.HasPrefix(canonical, siteBlogPrefix) && len(canonical) > len(siteBlogPrefix) {
+		return canonical + "/opengraph-image"
+	}
+	return ""
 }
 
 func (c *Client) PublishLinkedIn(ctx context.Context, bundle content.Bundle, token, authorURN, version string) (Result, error) {

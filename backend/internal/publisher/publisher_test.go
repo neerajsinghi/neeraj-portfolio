@@ -35,6 +35,55 @@ func TestPublishDEVDefaultsToDraftPayload(t *testing.T) {
 	}
 }
 
+func TestPublishDEVStripsLeadingTitleAndSendsCover(t *testing.T) {
+	cases := []struct {
+		name      string
+		bundle    content.Bundle
+		wantCover string
+	}{
+		{
+			name:      "rendered cover wins",
+			bundle:    content.Bundle{Cover: &content.Visual{ID: "cover", URL: "https://example.com/cover.png"}, CanonicalURL: "https://neerajsinghi.com/blogs/post"},
+			wantCover: "https://example.com/cover.png",
+		},
+		{
+			name:      "site card is the fallback",
+			bundle:    content.Bundle{CanonicalURL: "https://neerajsinghi.com/blogs/post"},
+			wantCover: "https://neerajsinghi.com/blogs/post/opengraph-image",
+		},
+		{name: "no cover off the site", bundle: content.Bundle{CanonicalURL: "https://example.com/post"}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var sent struct {
+				Article struct {
+					Body  string `json:"body_markdown"`
+					Cover string `json:"main_image"`
+				} `json:"article"`
+			}
+			client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+				body, _ := io.ReadAll(request.Body)
+				if err := json.Unmarshal(body, &sent); err != nil {
+					t.Fatalf("failed to decode request body: %v", err)
+				}
+				return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"id":42,"url":"https://dev.to/example"}`)), Header: make(http.Header)}, nil
+			})})
+			bundle := test.bundle
+			bundle.Title, bundle.Tags = "Title", []string{"go"}
+			bundle.Article = "# Title\n\nOpening paragraph.\n\n## Section\n\n# not stripped"
+			if _, err := client.PublishDEV(context.Background(), bundle, "key", true); err != nil {
+				t.Fatalf("PublishDEV() error = %v", err)
+			}
+			if want := "Opening paragraph.\n\n## Section\n\n# not stripped"; sent.Article.Body != want {
+				t.Fatalf("body = %q, want %q", sent.Article.Body, want)
+			}
+			if sent.Article.Cover != test.wantCover {
+				t.Fatalf("main_image = %q, want %q", sent.Article.Cover, test.wantCover)
+			}
+		})
+	}
+}
+
 func TestPublishLinkedInEscapesReservedCharacters(t *testing.T) {
 	var sentPayload struct {
 		Commentary string `json:"commentary"`
