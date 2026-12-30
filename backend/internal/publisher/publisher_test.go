@@ -323,3 +323,47 @@ func TestPublishDEVSkipsCareerAndLinkedInPosts(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishDEVSendsAIDisclosure(t *testing.T) {
+	for name, test := range map[string]struct {
+		level, recorded, wantSent, wantWarning string
+	}{
+		"generated":    {level: "fully_autonomous", recorded: "fully_autonomous", wantSent: `"ai_disclosure_level":"fully_autonomous"`},
+		"assisted":     {level: " Some_AI ", recorded: "some_ai", wantSent: `"ai_disclosure_level":"some_ai"`},
+		"not stated":   {level: "", recorded: "not_disclosed"},
+		"not recorded": {level: "some_ai", recorded: "not_disclosed", wantSent: `"ai_disclosure_level":"some_ai"`, wantWarning: "set it on the article by hand"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+				body, _ := io.ReadAll(request.Body)
+				if test.wantSent == "" && strings.Contains(string(body), "ai_disclosure_level") {
+					t.Fatalf("request body states a disclosure the bundle did not: %s", body)
+				}
+				if !strings.Contains(string(body), test.wantSent) {
+					t.Fatalf("request body missing %s: %s", test.wantSent, body)
+				}
+				reply := `{"id":42,"url":"https://dev.to/example","ai_disclosure_level":"` + test.recorded + `"}`
+				return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(reply)), Header: make(http.Header)}, nil
+			})})
+			bundle := content.Bundle{Title: "Title", Article: "Body", Tags: []string{"go"}, AIDisclosure: test.level}
+			result, err := client.PublishDEV(context.Background(), bundle, "key", true)
+			if err != nil {
+				t.Fatalf("PublishDEV() error = %v", err)
+			}
+			if (test.wantWarning == "") != (result.Warning == "") || !strings.Contains(result.Warning, test.wantWarning) {
+				t.Fatalf("warning = %q, want it to contain %q", result.Warning, test.wantWarning)
+			}
+		})
+	}
+}
+
+func TestPublishDEVRejectsUnknownAIDisclosure(t *testing.T) {
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("PublishDEV() called DEV with an invalid disclosure")
+		return nil, nil
+	})})
+	bundle := content.Bundle{Title: "Title", Article: "Body", Tags: []string{"go"}, AIDisclosure: "mostly human"}
+	if _, err := client.PublishDEV(context.Background(), bundle, "key", true); err == nil {
+		t.Fatal("PublishDEV() expected an error for an unknown ai_disclosure")
+	}
+}

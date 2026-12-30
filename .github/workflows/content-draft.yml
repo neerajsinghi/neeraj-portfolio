@@ -266,6 +266,7 @@ jobs:
             body="LinkedIn-only bundle with its image card. It has no article and is never published to DEV. Merging this PR approves it and posts it to LinkedIn right away. $release"
           else
             body="Daily article bundle with its cover. A manual merge only imports it as an admin draft; the timed release publishes it on the site, on LinkedIn on its LinkedIn days, and on DEV when it goes out on a Tuesday or Thursday. $release"
+            body="$body On DEV the article is labelled as AI-assisted (\`ai_disclosure\`: \`some_ai\` in the bundle)."
             if [ -n "$USED_NOTE" ]; then
               body="$body Built on the note \`$USED_NOTE\`, which this PR removes."
             fi

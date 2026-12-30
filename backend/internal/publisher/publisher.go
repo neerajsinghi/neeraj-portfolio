@@ -92,6 +92,15 @@ func (c *Client) PublishDEV(ctx context.Context, bundle content.Bundle, apiKey s
 	if cover := devCoverURL(bundle); cover != "" {
 		article["main_image"] = cover
 	}
+	// DEV shows how much AI was involved in an article and asks API clients
+	// to say so. A bundle that does not state a level is sent as before.
+	disclosure, err := bundle.DEVAIDisclosure()
+	if err != nil {
+		return Result{}, err
+	}
+	if disclosure != "" {
+		article["ai_disclosure_level"] = disclosure
+	}
 	payload := map[string]any{"article": article}
 	request, err := newJSONRequest(ctx, http.MethodPost, "https://dev.to/api/articles", payload)
 	if err != nil {
@@ -101,13 +110,20 @@ func (c *Client) PublishDEV(ctx context.Context, bundle content.Bundle, apiKey s
 	request.Header.Set("accept", "application/vnd.forem.api-v1+json")
 
 	var response struct {
-		ID  int    `json:"id"`
-		URL string `json:"url"`
+		ID           int    `json:"id"`
+		URL          string `json:"url"`
+		AIDisclosure string `json:"ai_disclosure_level"`
 	}
 	if err := c.do(request, &response); err != nil {
 		return Result{}, fmt.Errorf("publish DEV article: %w", err)
 	}
-	return Result{Platform: "devto", ID: fmt.Sprint(response.ID), URL: response.URL, Draft: !publish}, nil
+	result := Result{Platform: "devto", ID: fmt.Sprint(response.ID), URL: response.URL, Draft: !publish}
+	// The article is already live, so a disclosure DEV did not record is a
+	// warning to act on, not a failure to retry.
+	if disclosure != "" && response.AIDisclosure != disclosure {
+		result.Warning = fmt.Sprintf("DEV recorded the AI disclosure as %q instead of %q; set it on the article by hand", response.AIDisclosure, disclosure)
+	}
+	return result, nil
 }
 
 // siteBlogPrefix is where published posts live; each one serves a generated

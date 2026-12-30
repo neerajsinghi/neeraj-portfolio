@@ -29,6 +29,10 @@ type Bundle struct {
 	Type string `json:"type,omitempty"`
 	// ImageHeadline is the short line drawn on a LinkedIn-only bundle's cover card.
 	ImageHeadline string `json:"image_headline,omitempty"`
+	// AIDisclosure is how much AI was involved in writing the article, in
+	// DEV's terms: no_ai, some_ai, or fully_autonomous. It is sent to DEV,
+	// which shows it on the article. Empty means not stated.
+	AIDisclosure string `json:"ai_disclosure,omitempty"`
 	// Hashtags are the LinkedIn hashtags for the post, without the leading #.
 	Hashtags []string `json:"hashtags,omitempty"`
 	// Cover is the generated title card. Diagrams start as Mermaid source from
@@ -338,6 +342,9 @@ func ParseBundle(raw string) (Bundle, error) {
 		return Bundle{}, errors.New("generated bundle cannot go to DEV: " + reason)
 	}
 	bundle.Cover, bundle.ImageHeadline = nil, ""
+	// The label is the pipeline's, never the model's own claim about its work;
+	// a person editing the bundle may change it.
+	bundle.AIDisclosure = DefaultAIDisclosure
 	// The article link is posted as the first comment, never in the post.
 	bundle.LinkedIn = strings.TrimSpace(blankRuns.ReplaceAllString(strings.ReplaceAll(bundle.LinkedIn, "{{CANONICAL_URL}}", ""), "\n\n"))
 	// A diagram only counts if the article actually places it.
