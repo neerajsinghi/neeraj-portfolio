@@ -115,8 +115,11 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
-          npm test
           npx --no-install playwright install --with-deps chromium
+          # Runs the whole reply flow in that browser against a local
+          # stand-in for DEV, so a broken script stops here, before the
+          # session is anywhere near it.
+          npm test
 
       - name: Post DEV replies
         if: ${{ !cancelled() && steps.files.outputs.devto != '0' }}

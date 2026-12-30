@@ -1,0 +1,43 @@
+name: DEV Reply Script — Test
+
+# Runs the reply script's tests: its request handling, and the whole reply
+# flow in a real browser against a local stand-in for DEV. No secrets are
+# used and nothing talks to dev.to.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/devto-reply/**"
+      - ".github/workflows/devto-reply.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/devto-reply/**"
+      - ".github/workflows/devto-reply.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Reply script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install
+        working-directory: scripts/devto-reply
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+
+      - name: Test
+        working-directory: scripts/devto-reply
+        run: npm test

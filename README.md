@@ -94,6 +94,22 @@ npm install
 npm run dev                        # http://localhost:3000
 ```
 
+### Tests
+
+```bash
+cd backend && go test ./...
+```
+
+The backend tests include the content CLI (`generate`, `publish`, `comments draft`, `comments post`) run end to end with DEV, LinkedIn and the model faked, so they need no keys and send nothing.
+
+```bash
+cd scripts/devto-reply && npm ci --ignore-scripts && npx playwright install chromium && npm test
+```
+
+The reply script's tests run its whole flow in a real browser against a local stand-in for DEV. To use an installed Google Chrome instead of downloading Chromium, run `REPLY_TEST_BROWSER=chrome npm test`. Without a browser the flow tests are skipped locally and fail in CI.
+
+CI runs both: the backend tests on every backend change, the script tests on every change to `scripts/devto-reply`, and again before any DEV reply is posted.
+
 ### Docker Compose
 
 ```bash

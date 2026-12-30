@@ -22,7 +22,8 @@ env:
   LAMBDA_FUNCTION: neeraj-portfolio-backend-api
 
 jobs:
-  # ── 1. Build & vet (runs on every push and PR) ────────────────────────────
+  # ── 1. Build, vet & test (runs on every push and PR) ─────────────────────
+  # The job keeps its name: it is the check pull requests are known by.
   build:
     name: Build & vet
     runs-on: ubuntu-latest
@@ -41,6 +42,11 @@ jobs:
       - name: Vet
         working-directory: backend
         run: go vet ./...
+
+      # Nothing in the tests leaves the runner: outside services are faked.
+      - name: Test
+        working-directory: backend
+        run: go test -race ./...
 
   # ── 2. Build and deploy Lambda backend (main branch only) ────────────────
   deploy:
