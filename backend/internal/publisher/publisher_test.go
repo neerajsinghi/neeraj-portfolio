@@ -3,6 +3,7 @@ package publisher
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -286,7 +287,39 @@ func TestPublishDEVSendsCoverAsMainImage(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"id":42,"url":"https://dev.to/example"}`)), Header: make(http.Header)}, nil
 	})})
-	if _, err := client.PublishDEV(context.Background(), linkedInImageBundle(), "key", false); err != nil {
+	bundle := linkedInImageBundle()
+	bundle.Type, bundle.Article, bundle.Tags = "blog", "Body", []string{"go"}
+	if _, err := client.PublishDEV(context.Background(), bundle, "key", false); err != nil {
 		t.Fatalf("PublishDEV() error = %v", err)
+	}
+}
+
+func TestPublishDEVSendsOnlyFollowedTags(t *testing.T) {
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(request.Body)
+		if !strings.Contains(string(body), `"tags":"go,distributedsystems,backend"`) {
+			t.Fatalf("request body tags were not normalized: %s", body)
+		}
+		return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"id":42,"url":"https://dev.to/example"}`)), Header: make(http.Header)}, nil
+	})})
+	bundle := content.Bundle{Title: "Title", Article: "Body", Tags: []string{"Go", "distributed-systems", "backend", "made up tag"}}
+	if _, err := client.PublishDEV(context.Background(), bundle, "key", true); err != nil {
+		t.Fatalf("PublishDEV() error = %v", err)
+	}
+}
+
+func TestPublishDEVSkipsCareerAndLinkedInPosts(t *testing.T) {
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("PublishDEV() called DEV for a post that must be skipped")
+		return nil, nil
+	})})
+	for name, bundle := range map[string]content.Bundle{
+		"career":   {Title: "Title", Article: "Body", Tags: []string{"backend", "hiring", "go"}},
+		"untagged": {Title: "Title", Article: "Body", Tags: []string{"engineering philosophy", "backend"}},
+		"linkedin": {Title: "Title", Type: "linkedin", Tags: []string{"go"}},
+	} {
+		if _, err := client.PublishDEV(context.Background(), bundle, "key", true); !errors.Is(err, ErrDEVSkipped) {
+			t.Fatalf("%s: PublishDEV() error = %v, want ErrDEVSkipped", name, err)
+		}
 	}
 }

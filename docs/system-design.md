@@ -203,7 +203,7 @@ flowchart TD
 - `.github/workflows/content-draft.yml` runs daily at `02:30 UTC` or on manual dispatch.
 - A day-of-year rotation selects one of 14 backend-heavy editorial pillars.
 - Titles from the previous 90 days are included as anti-duplication context.
-- `go run ./cmd/content generate` requests a 1,200 to 1,800 word article plus LinkedIn and short social adaptations.
+- `go run ./cmd/content generate` requests a 600 to 1,000 word article plus LinkedIn and short social adaptations.
 - The Anthropic HTTP timeout is 180 seconds in CI.
 - Generation retries at most three times, with 15 and 30 second delays.
 - The result is committed under `content/drafts/YYYY-MM-DD.json` and proposed in a pull request.

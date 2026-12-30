@@ -1,8 +1,9 @@
 name: Content - Timed Release
 
 # Merges one open content draft per slot and publishes it: the oldest blog in
-# the day's blog slot (site, DEV, LinkedIn) and the oldest LinkedIn-only draft
-# in the day's LinkedIn slot.
+# the day's blog slot (site, and LinkedIn on its days) and the oldest
+# LinkedIn-only draft in the day's LinkedIn slot. A third slot sends an article
+# to DEV twice a week.
 #
 # Slots are per weekday, in the audience's local time (IST), from the 2026
 # posting-time studies, which all report local-time results:
@@ -30,6 +31,13 @@ name: Content - Timed Release
 # starts scheduled runs a few minutes late. A cron before 08:00 UTC is a blog
 # slot, a later one is a LinkedIn-only slot; keep that split when moving them.
 #
+# DEV: Tuesday and Thursday at 18:30 IST (13:00 UTC), the article released on
+# the site that morning is cross-posted to DEV. Two posts a week, not seven:
+# DEV buries accounts that post daily, and its feed rewards an author who is in
+# the comments, which an evening slot allows. 13:00 UTC is the European
+# afternoon and the US morning. Articles released on other days stay on the
+# site. The DEV slot is recognised by its exact cron string (DEVTO_SLOT below).
+#
 # Oldest first, one per kind per day, so a backlog drains a post a day; the
 # draft workflow stops adding to a kind's queue until it is empty.
 #
@@ -37,8 +45,8 @@ name: Content - Timed Release
 # shown once the afternoon one went out. So the days alternate:
 #   - odd day of the year (IST): the blog's own LinkedIn post goes out in the
 #     blog slot, and the LinkedIn-only slot is skipped
-#   - even day: the blog goes to the site and DEV only, and the LinkedIn-only
-#     post goes out in its slot
+#   - even day: the blog goes to the site only, and the LinkedIn-only post
+#     goes out in its slot
 # Manual runs ignore this and publish what they are asked to.
 #
 # Controls:
@@ -60,6 +68,8 @@ on:
     - cron: "20 9 * * 5"    # Fri 15:00 IST
     - cron: "20 12 * * 6"   # Sat 18:00 IST
     - cron: "20 15 * * 0"   # Sun 21:00 IST
+    # DEV slot: cross-post that morning's article
+    - cron: "50 12 * * 2,4" # Tue, Thu 18:30 IST
   workflow_dispatch:
     inputs:
       kind:
@@ -93,6 +103,8 @@ jobs:
           INPUT_PR: ${{ inputs.pr }}
           INPUT_KIND: ${{ inputs.kind }}
           SCHEDULE: ${{ github.event.schedule }}
+          DEVTO_SLOT: "50 12 * * 2,4"
+          SITE_URL: ${{ vars.SITE_URL || 'https://neerajsinghi.com' }}
           RELEASE_TZ: ${{ vars.CONTENT_RELEASE_TZ || 'Asia/Kolkata' }}
         run: |
           set -euo pipefail
@@ -104,7 +116,40 @@ jobs:
             read -r _ slot_hour _ <<<"$SCHEDULE"
             if (( 10#$slot_hour < 8 )); then KIND="blog"; else KIND="linkedin"; fi
           fi
+
+          # DEV slot: nothing is merged here. The article released on the site
+          # today goes to DEV, once it is confirmed live so the canonical link
+          # on DEV resolves.
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" && "$SCHEDULE" == "$DEVTO_SLOT" ]]; then
+            today="$(TZ="$RELEASE_TZ" date +%F)"
+            since="$(date -u -d '2 days ago' +%F)"
+            bundle=""
+            while IFS=$'\t' read -r merged_at path; do
+              [[ -z "$merged_at" ]] && continue
+              if [[ "$(TZ="$RELEASE_TZ" date -d "$merged_at" +%F)" == "$today" && "$path" =~ ^content/drafts/[A-Za-z0-9._-]+\.json$ ]]; then
+                bundle="$path"
+              fi
+            done < <(gh pr list --state merged --base main --search "merged:>=$since" --limit 100 --json headRefName,mergedAt,title,files \
+              --jq '.[] | select(.headRefName | startswith("content/draft-")) | select(.title | contains("(blog)")) | .mergedAt as $at | .files[] | select(.path | startswith("content/drafts/")) | [$at, .path] | @tsv')
+            if [[ -z "$bundle" ]]; then
+              echo "No article was released on $today ($RELEASE_TZ); nothing to send to DEV."
+              exit 0
+            fi
+            slug="$(gh api "repos/$GH_REPO/contents/$bundle?ref=main" --jq '.content' | base64 -d | jq -r '.slug // ""')"
+            if [[ ! "$slug" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || ! curl --silent --fail --location --output /dev/null --max-time 30 "${SITE_URL%/}/blogs/$slug"; then
+              echo "::warning::$bundle is not live at ${SITE_URL%/}/blogs/${slug:-?}; not sending it to DEV. Publish it, then run Content - Publish Approved with platforms=devto."
+              exit 0
+            fi
+            gh workflow run content-publish.yml --ref main -f "file=$bundle" -f platforms=devto -f approve=true
+            {
+              echo "### Sent to DEV"
+              echo "Bundle: \`$bundle\` — publishing continues in **Content - Publish Approved**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
           # Which kind carries today's single LinkedIn post (see the header).
+          # A scheduled blog never goes to DEV from here; the DEV slot does that.
           platforms="devto,linkedin"
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
             day_of_year="$(TZ="$RELEASE_TZ" date +%j)"
@@ -113,8 +158,9 @@ jobs:
                 echo "Day $day_of_year is a blog day on LinkedIn; the LinkedIn-only slot is skipped."
                 exit 0
               fi
+              platforms="linkedin"
             else
-              platforms="devto"
+              platforms="none"
             fi
           fi
           echo "Release kind: $KIND (blog platforms: $platforms)"
@@ -165,18 +211,20 @@ jobs:
             fi
 
             # Merging publishes publicly, so a draft may only touch its own
-            # bundle and images; anything else needs a human.
+            # bundle, images, and spent note; anything else needs a human.
             bundles=()
             unexpected=""
             while read -r path; do
               if [[ "$path" =~ ^content/drafts/[A-Za-z0-9._-]+\.json$ ]]; then
                 bundles+=("$path")
+              elif [[ "$path" =~ ^content/notes/[A-Za-z0-9._-]+\.md$ ]]; then
+                : # the incident note the draft was built on, removed by its PR
               elif [[ ! "$path" =~ ^content/images/[A-Za-z0-9._/-]+\.png$ ]]; then
                 unexpected="$path"
               fi
             done < <(jq -r '.files[].path' <<<"$info")
             if [[ -n "$unexpected" || ${#bundles[@]} -ne 1 ]]; then
-              echo "::warning::Skipping #$number: expected exactly one bundle plus images (unexpected: ${unexpected:-none}, bundles: ${#bundles[@]})."
+              echo "::warning::Skipping #$number: expected exactly one bundle plus images and its note (unexpected: ${unexpected:-none}, bundles: ${#bundles[@]})."
               continue
             fi
 

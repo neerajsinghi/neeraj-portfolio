@@ -281,7 +281,7 @@ Terraform variables (`terraform.tfvars`):
 | `admin.yml`             | Push to `main` → `admin/**`    | Type-check+build → admin Amplify deploy           |
 | `bootstrap-secrets.yml` | Manual (`workflow_dispatch`)   | GitHub secrets → SSM Parameter Store              |
 | `content-draft.yml`     | Daily at 04:00 IST or manual   | Generate a blog and a LinkedIn bundle, open draft PRs |
-| `content-release.yml`   | Two per-weekday slots, or manual | Merge the oldest open draft of the slot's kind and publish it |
+| `content-release.yml`   | Two per-weekday slots plus a Tue/Thu DEV slot, or manual | Merge the oldest open draft of the slot's kind and publish it; cross-post to DEV |
 | `content-import.yml`    | Draft merged, or dispatched    | Import a blog to the site / post a LinkedIn bundle |
 | `content-publish.yml`   | Dispatched with approval       | Publish an approved bundle to DEV and/or LinkedIn |
 
@@ -293,14 +293,17 @@ Use an Atlas M0 free cluster for the blog collections and store its SRV connecti
 
 ## Daily content publishing
 
-The pipeline runs on its own. A blog goes to the site and DEV every day, and exactly one post goes to LinkedIn every day:
+The pipeline runs on its own. A blog goes to the site every day, exactly one post goes to LinkedIn every day, and DEV gets two articles a week:
 
 1. **Content - Daily Draft** (04:00 IST) generates two bundles under `content/drafts/` — a blog (`<date>.json`) and a LinkedIn-only post (`<date>-linkedin.json`) — renders their images into `content/images/`, and opens one draft PR each. A kind that still has an open draft waiting is skipped, so a backlog drains instead of leaving every post days stale.
 2. **Content - Timed Release** merges the oldest open draft of the slot's kind and starts publishing. Slots follow the best LinkedIn hours per weekday in the audience's local time (IST): the blog late morning (Mon 12:00, Tue–Thu 10:00, Fri 11:00, Sat 09:00, Sun 06:00) and the LinkedIn-only post late afternoon (Mon/Thu 17:00, Tue/Wed 16:00, Fri 15:00, Sat 18:00, Sun 21:00). The sources and the cron table are at the top of `content-release.yml`.
 3. A blog bundle is published on the site first, then cross-posted with the site URL as canonical. A LinkedIn-only bundle is posted to LinkedIn.
-4. LinkedIn gets one post a day, because two a day competed with each other: on odd days of the year (IST) the blog's own LinkedIn post goes out in the blog slot; on even days the blog goes to the site and DEV only and the LinkedIn-only post goes out in its slot. Manual runs are not restricted.
+4. LinkedIn gets one post a day, because two a day competed with each other: on odd days of the year (IST) the blog's own LinkedIn post goes out in the blog slot; on even days the blog goes to the site only and the LinkedIn-only post goes out in its slot. Manual runs are not restricted.
+5. DEV gets the article released that morning on Tuesday and Thursday, at 18:30 IST (13:00 UTC), once it is confirmed live on the site. Two a week is deliberate: DEV buries accounts that post daily and rewards an author who answers comments, which an evening slot allows. Articles released on other days stay on the site; run **Content - Publish Approved** with `platforms=devto` to send one by hand.
 
-To stay in control: label a draft PR `hold` to keep it out of the queue, edit the bundle on its branch before the slot, set the repository variable `CONTENT_AUTO_RELEASE=false` to pause releases, or run **Content - Timed Release** manually with a kind or a PR number. Merging a blog PR by hand still only imports it as an admin draft. The release never merges a PR that touches anything besides one bundle and its images.
+To stay in control: label a draft PR `hold` to keep it out of the queue, edit the bundle on its branch before the slot, set the repository variable `CONTENT_AUTO_RELEASE=false` to pause releases, or run **Content - Timed Release** manually with a kind or a PR number. Merging a blog PR by hand still only imports it as an admin draft. The release never merges a PR that touches anything besides one bundle, its images, and the note it was built on.
+
+Articles are written to be read on DEV: 600 to 1,000 words on one idea, built on a first-hand note when one is queued in [`content/notes`](content/notes/README.md). Tags are limited to an allow-list of followed DEV tags (`backend/internal/content/tags.go`), a draft that repeats a topic from the last 90 days is rejected and regenerated, and career or opinion posts are never sent to DEV.
 
 Every bundle gets a 1200x630 cover card drawn by the CLI, and an article may carry up to two Mermaid diagrams that `content render` turns into PNGs with [mermaid-cli](https://github.com/mermaid-js/mermaid-cli). Articles embed the diagrams inline and DEV uses the cover as its main image. Images are served from `raw.githubusercontent.com` on `main`, so they resolve once the draft is merged. A diagram that fails to render is dropped.
 
@@ -313,6 +316,8 @@ Generate or preview locally from `backend`:
 ```bash
 go run ./cmd/content generate \
   --topic "Idempotency patterns for Go services" \
+  --note "Retried webhook charged a customer twice; dedupe key expired after 60s, retry arrived at 75s." \
+  --recent-dir ../content/drafts \
   --output ../content/drafts/idempotency-patterns.json
 
 # Draws the cover and diagrams (needs `mmdc`: npm i -g @mermaid-js/mermaid-cli).

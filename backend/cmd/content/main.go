@@ -17,9 +17,22 @@ import (
 	"neeraj-portfolio/backend/internal/publisher"
 )
 
+// errRepeatedTopic marks a draft rejected for covering a recent topic. It gets
+// its own exit code so callers can tell it from a failed API call, which is
+// worth retrying.
+var errRepeatedTopic = errors.New("draft repeats a recent topic")
+
+const (
+	exitRepeatedTopic = 3
+	repeatAttempts    = 3
+)
+
 func main() {
 	if err := run(context.Background(), os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "content:", err)
+		if errors.Is(err, errRepeatedTopic) {
+			os.Exit(exitRepeatedTopic)
+		}
 		os.Exit(1)
 	}
 }
@@ -47,25 +60,60 @@ func generate(ctx context.Context, args []string) error {
 	canonicalBase := flags.String("canonical-base", "", "canonical site base URL when the article already exists there")
 	output := flags.String("output", "content/drafts/draft.json", "output JSON path")
 	kind := flags.String("type", "blog", "content type: blog or linkedin")
+	note := flags.String("note", "", "blog only: a short first-hand note (what happened, numbers, what changed) the article is built on")
+	noteFile := flags.String("note-file", "", "blog only: read the note from this file instead of --note")
+	recentDir := flags.String("recent-dir", "", "directory of earlier bundles; a draft repeating one of their topics is rejected")
+	repeatDays := flags.Int("repeat-days", 90, "how far back --recent-dir is checked for repeated topics")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-
-	generator := content.NewGenerator(llmanthropic.New())
-	var bundle content.Bundle
-	var err error
-	switch *kind {
-	case "blog":
-		bundle, err = generator.Generate(ctx, *topic, *audience, *canonicalBase)
-	case "linkedin":
-		bundle, err = generator.GenerateLinkedInOnly(ctx, *topic, *audience)
-	default:
+	if *kind != "blog" && *kind != "linkedin" {
 		return fmt.Errorf("unsupported --type %q (want blog or linkedin)", *kind)
 	}
-	if err != nil {
-		return err
+	if *noteFile != "" {
+		raw, err := os.ReadFile(*noteFile)
+		if err != nil {
+			return err
+		}
+		*note = string(raw)
 	}
-	return writeJSON(*output, bundle)
+
+	var recent []content.Bundle
+	if *recentDir != "" {
+		var err error
+		since := time.Now().UTC().AddDate(0, 0, -*repeatDays)
+		if recent, err = content.RecentBundles(*recentDir, since, *output); err != nil {
+			return err
+		}
+	}
+
+	generator := content.NewGenerator(llmanthropic.New())
+	rejected := make([]string, 0, repeatAttempts)
+	for attempt := 1; ; attempt++ {
+		attemptTopic := *topic
+		if len(rejected) > 0 {
+			attemptTopic += " These subjects were covered recently and must not be written about again, even from another angle: " + strings.Join(rejected, "; ") + ". Choose a different subject."
+		}
+		var bundle content.Bundle
+		var err error
+		if *kind == "blog" {
+			bundle, err = generator.Generate(ctx, attemptTopic, *audience, *canonicalBase, *note)
+		} else {
+			bundle, err = generator.GenerateLinkedInOnly(ctx, attemptTopic, *audience)
+		}
+		if err != nil {
+			return err
+		}
+		earlier, repeated := content.FindRepeat(bundle, recent)
+		if !repeated {
+			return writeJSON(*output, bundle)
+		}
+		fmt.Fprintf(os.Stderr, "content: attempt %d: %q repeats %q from the last %d days\n", attempt, bundle.Title, earlier.Title, *repeatDays)
+		if attempt == repeatAttempts {
+			return fmt.Errorf("%w: %q matches %q after %d attempts", errRepeatedTopic, bundle.Title, earlier.Title, attempt)
+		}
+		rejected = append(rejected, earlier.Title)
+	}
 }
 
 // render draws the bundle's cover card and Mermaid diagrams into images-dir
@@ -147,8 +195,10 @@ func publish(ctx context.Context, args []string) error {
 	for _, platform := range strings.Split(*platforms, ",") {
 		switch strings.TrimSpace(platform) {
 		case "devto":
-			if bundle.Type == "linkedin" {
-				fmt.Fprintln(os.Stderr, "content: skipping DEV because this bundle is linkedin-only")
+			// DEV gets technical articles only; a skipped post still goes to
+			// the other platforms.
+			if reason := content.DEVSkipReason(bundle); reason != "" {
+				fmt.Fprintln(os.Stderr, "content: skipping DEV because", reason)
 				continue
 			}
 			result, err := client.PublishDEV(ctx, bundle, os.Getenv("DEVTO_API_KEY"), *approve)

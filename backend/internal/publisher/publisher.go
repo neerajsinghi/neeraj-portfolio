@@ -71,13 +71,20 @@ func NewClient(httpClient *http.Client) *Client {
 	return &Client{httpClient: httpClient}
 }
 
+// ErrDEVSkipped is returned when a post is not the kind DEV gets: career and
+// opinion posts, and posts without a technical topic tag, stay off DEV.
+var ErrDEVSkipped = errors.New("not published to DEV")
+
 func (c *Client) PublishDEV(ctx context.Context, bundle content.Bundle, apiKey string, publish bool) (Result, error) {
 	if apiKey == "" {
 		return Result{}, errors.New("DEVTO_API_KEY is required")
 	}
+	if reason := content.DEVSkipReason(bundle); reason != "" {
+		return Result{}, fmt.Errorf("%w: %s", ErrDEVSkipped, reason)
+	}
 	article := map[string]any{
 		"title": bundle.Title, "body_markdown": content.StripLeadingTitle(bundle.Article), "published": publish,
-		"description": bundle.Description, "tags": strings.Join(bundle.Tags, ","),
+		"description": bundle.Description, "tags": strings.Join(content.DEVTags(bundle.Tags), ","),
 	}
 	if bundle.CanonicalURL != "" {
 		article["canonical_url"] = bundle.CanonicalURL

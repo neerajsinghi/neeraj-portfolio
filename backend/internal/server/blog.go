@@ -301,6 +301,10 @@ func adminExternalPublishHandler(client externalPublisher, authenticator auth.Au
 				writeAPIError(writer, http.StatusBadRequest, "unsupported publishing platform: "+platform)
 				return
 			}
+			if errors.Is(err, publisher.ErrDEVSkipped) {
+				writeAPIError(writer, http.StatusUnprocessableEntity, err.Error()+"; use technical topic tags such as go, aws, or distributedsystems, and keep career posts on LinkedIn")
+				return
+			}
 			if err != nil {
 				writeAPIError(writer, http.StatusBadGateway, "could not publish to "+platform+": "+err.Error())
 				return
