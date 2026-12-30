@@ -27,3 +27,10 @@ export async function getBlogPost(slug: string): Promise<BlogPost | null> {
   }
   return (await response.json()) as BlogPost;
 }
+
+// The page header already renders the post title as its <h1>, so a level-one
+// heading that opens the Markdown would show the title twice. Older posts were
+// stored with one; newer bundles are stripped before they are saved.
+export function stripLeadingTitle(markdown: string): string {
+  return markdown.replace(/^\s*# [^\n]*(\n\s*|$)/, "");
+}

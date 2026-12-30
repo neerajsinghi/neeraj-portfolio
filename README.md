@@ -293,15 +293,20 @@ Use an Atlas M0 free cluster for the blog collections and store its SRV connecti
 
 ## Daily content publishing
 
-The pipeline runs on its own and publishes a blog and a LinkedIn-only post every day:
+The pipeline runs on its own. A blog goes to the site and DEV every day, and exactly one post goes to LinkedIn every day:
 
 1. **Content - Daily Draft** (04:00 IST) generates two bundles under `content/drafts/` — a blog (`<date>.json`) and a LinkedIn-only post (`<date>-linkedin.json`) — renders their images into `content/images/`, and opens one draft PR each. A kind that still has an open draft waiting is skipped, so a backlog drains instead of leaving every post days stale.
 2. **Content - Timed Release** merges the oldest open draft of the slot's kind and starts publishing. Slots follow the best LinkedIn hours per weekday in the audience's local time (IST): the blog late morning (Mon 12:00, Tue–Thu 10:00, Fri 11:00, Sat 09:00, Sun 06:00) and the LinkedIn-only post late afternoon (Mon/Thu 17:00, Tue/Wed 16:00, Fri 15:00, Sat 18:00, Sun 21:00). The sources and the cron table are at the top of `content-release.yml`.
-3. A blog bundle is published on the site first, then to DEV and LinkedIn with the site URL as canonical. A LinkedIn-only bundle is posted to LinkedIn.
+3. A blog bundle is published on the site first, then cross-posted with the site URL as canonical. A LinkedIn-only bundle is posted to LinkedIn.
+4. LinkedIn gets one post a day, because two a day competed with each other: on odd days of the year (IST) the blog's own LinkedIn post goes out in the blog slot; on even days the blog goes to the site and DEV only and the LinkedIn-only post goes out in its slot. Manual runs are not restricted.
 
 To stay in control: label a draft PR `hold` to keep it out of the queue, edit the bundle on its branch before the slot, set the repository variable `CONTENT_AUTO_RELEASE=false` to pause releases, or run **Content - Timed Release** manually with a kind or a PR number. Merging a blog PR by hand still only imports it as an admin draft. The release never merges a PR that touches anything besides one bundle and its images.
 
-Every bundle gets a 1200x630 cover card drawn by the CLI, and the model may add Mermaid diagrams (up to two per article, one per LinkedIn post) that `content render` turns into PNGs with [mermaid-cli](https://github.com/mermaid-js/mermaid-cli). Articles embed the diagrams inline, DEV uses the cover as its main image, and LinkedIn posts attach the cover plus diagrams. A diagram that fails to render is dropped, and a LinkedIn image upload that fails falls back to a text post with a warning in the publish output. Images are served from `raw.githubusercontent.com` on `main`, so they resolve once the draft is merged.
+Every bundle gets a 1200x630 cover card drawn by the CLI, and an article may carry up to two Mermaid diagrams that `content render` turns into PNGs with [mermaid-cli](https://github.com/mermaid-js/mermaid-cli). Articles embed the diagrams inline and DEV uses the cover as its main image. Images are served from `raw.githubusercontent.com` on `main`, so they resolve once the draft is merged. A diagram that fails to render is dropped.
+
+LinkedIn posts are shaped for reach: plain text only (Markdown is stripped, since LinkedIn shows it as literal symbols), three hashtags, and a single image, the cover card. A blog's LinkedIn post is a short teaser with no URL in the body; the article link is added as the first comment. Commenting needs the `w_member_social_feed` permission, so if LinkedIn refuses the comment the link is edited into the post body instead. Any such fallback, or a failed image upload, shows as a warning on the publish run.
+
+Drafts avoid repeating themselves: each prompt is given the titles of the 30 most recent bundles of its kind, and LinkedIn-only posts rotate through a pool of 24 specific themes in `content-draft.yml`.
 
 Generate or preview locally from `backend`:
 

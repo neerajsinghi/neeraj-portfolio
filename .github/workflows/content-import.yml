@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      platforms:
+        description: "Blog bundles with publish: where to cross-post after the site (comma-separated: devto,linkedin)"
+        required: false
+        default: "devto,linkedin"
+        type: string
 
 jobs:
   import:
@@ -34,6 +39,7 @@ jobs:
           CONTENT_IMPORT_TOKEN: ${{ secrets.CONTENT_IMPORT_TOKEN }}
           REQUESTED_FILE: ${{ inputs.file }}
           PUBLISH: ${{ inputs.publish }}
+          PLATFORMS: ${{ inputs.platforms || 'devto,linkedin' }}
           BEFORE_SHA: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -93,7 +99,7 @@ jobs:
               exit 1
             fi
             echo "Published $file on the site - triggering Content - Publish Approved"
-            gh workflow run content-publish.yml --ref main -f "file=$file" -f platforms=devto,linkedin -f approve=true
+            gh workflow run content-publish.yml --ref main -f "file=$file" -f "platforms=$PLATFORMS" -f approve=true
             published_any=true
           done
 
