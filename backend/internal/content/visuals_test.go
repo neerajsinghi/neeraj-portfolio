@@ -55,8 +55,8 @@ func TestRenderVisualsEmbedsDiagramsAndCover(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded, err := png.Decode(bytes.NewReader(raw))
-	if err != nil || decoded.Bounds().Dx() != 1200 || decoded.Bounds().Dy() != 630 {
-		t.Fatalf("cover is not a 1200x630 PNG: %v", err)
+	if err != nil || decoded.Bounds().Dx() != 1500 || decoded.Bounds().Dy() != 630 {
+		t.Fatalf("cover is not a 1500x630 PNG: %v", err)
 	}
 	if images := rendered.LinkedInImages(); len(images) != 1 || images[0].ID != "cover" {
 		t.Fatalf("LinkedInImages() = %#v", images)
@@ -110,6 +110,29 @@ func TestParseBundleKeepsArticleLinkOutOfLinkedInPost(t *testing.T) {
 func TestCoverPNGHandlesVeryLongHeadline(t *testing.T) {
 	if _, err := CoverPNG(strings.Repeat("Backpressure and overshoot ", 20), "ENGINEERING BLOG", []string{"go", "aws", "sqs", "ecs"}); err != nil {
 		t.Fatalf("CoverPNG() error = %v", err)
+	}
+}
+
+func TestCoverPNGKeepsTextInsideTheCentredSafeArea(t *testing.T) {
+	raw, err := CoverPNG(strings.Repeat("Wide headline words that must wrap ", 4), "ENGINEERING BLOG", []string{"architecture", "distributed-systems", "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	side := (coverWidth - coverSafeWidth) / 2
+	for y := 0; y < coverHeight; y++ {
+		background := decoded.At(0, y)
+		for x := 0; x < coverWidth; x++ {
+			if x >= side && x < coverWidth-side {
+				continue
+			}
+			if decoded.At(x, y) != background {
+				t.Fatalf("pixel (%d,%d) outside the safe area is not background", x, y)
+			}
+		}
 	}
 }
 
