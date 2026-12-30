@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -76,13 +77,20 @@ type Client struct {
 	HTTP         *http.Client
 	DEVBase      string
 	LinkedInBase string
+	// DEVPause is the gap between comment reads; DEVBackoff is the base wait
+	// after a 429 that names no Retry-After.
+	DEVPause   time.Duration
+	DEVBackoff time.Duration
 }
 
 func NewClient(httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
-	return &Client{HTTP: httpClient, DEVBase: "https://dev.to/api", LinkedInBase: "https://api.linkedin.com/rest"}
+	return &Client{
+		HTTP: httpClient, DEVBase: "https://dev.to/api", LinkedInBase: "https://api.linkedin.com/rest",
+		DEVPause: time.Second, DEVBackoff: 5 * time.Second,
+	}
 }
 
 // ── DEV ─────────────────────────────────────────────────────────────────────
@@ -106,18 +114,59 @@ type devComment struct {
 	Children []devComment `json:"children"`
 }
 
+// DEV allows only a few unauthenticated reads a second and answers the rest
+// with 429, so reads are spaced out and a 429 is retried after the wait DEV
+// asks for.
+const devAttempts = 5
+
 func (c *Client) devGet(ctx context.Context, path, apiKey string, output any) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.DEVBase+path, nil)
-	if err != nil {
-		return err
+	for attempt := 1; ; attempt++ {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.DEVBase+path, nil)
+		if err != nil {
+			return err
+		}
+		if apiKey != "" {
+			request.Header.Set("api-key", apiKey)
+		}
+		request.Header.Set("Accept", "application/vnd.forem.api-v1+json")
+		// DEV rejects Go's default user agent.
+		request.Header.Set("User-Agent", "neeraj-portfolio-content/1.0")
+		response, err := c.HTTP.Do(request)
+		if err != nil {
+			return err
+		}
+		if response.StatusCode == http.StatusTooManyRequests && attempt < devAttempts {
+			wait := time.Duration(attempt) * c.DEVBackoff
+			if seconds, err := strconv.Atoi(response.Header.Get("Retry-After")); err == nil && seconds > 0 && seconds <= 120 {
+				wait = time.Duration(seconds) * time.Second
+			}
+			response.Body.Close()
+			if err := sleep(ctx, wait); err != nil {
+				return err
+			}
+			continue
+		}
+		defer response.Body.Close()
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			raw, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+			return fmt.Errorf("HTTP %d: %s", response.StatusCode, truncate(string(raw), 300))
+		}
+		return json.NewDecoder(response.Body).Decode(output)
 	}
-	if apiKey != "" {
-		request.Header.Set("api-key", apiKey)
+}
+
+func sleep(ctx context.Context, wait time.Duration) error {
+	if wait <= 0 {
+		return nil
 	}
-	request.Header.Set("Accept", "application/vnd.forem.api-v1+json")
-	// DEV rejects Go's default user agent.
-	request.Header.Set("User-Agent", "neeraj-portfolio-content/1.0")
-	return c.do(request, output)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // PendingDEV returns comments on the author's articles published within the
@@ -145,8 +194,11 @@ func (c *Client) PendingDEV(ctx context.Context, apiKey string, since time.Time)
 		if article.CommentsCount == 0 || article.PublishedAt.Before(since) {
 			continue
 		}
+		if err := sleep(ctx, c.DEVPause); err != nil {
+			return nil, err
+		}
 		var tree []devComment
-		if err := c.devGet(ctx, fmt.Sprintf("/comments?a_id=%d", article.ID), "", &tree); err != nil {
+		if err := c.devGet(ctx, fmt.Sprintf("/comments?a_id=%d", article.ID), apiKey, &tree); err != nil {
 			return nil, fmt.Errorf("read comments on %s: %w", article.URL, err)
 		}
 		postText := article.Title
