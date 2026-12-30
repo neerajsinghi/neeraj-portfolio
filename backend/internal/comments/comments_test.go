@@ -1,0 +1,179 @@
+package comments
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"neeraj-portfolio/backend/internal/llm"
+)
+
+func TestPendingDEVSkipsAnsweredAndOwnComments(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch {
+		case request.URL.Path == "/users/me":
+			fmt.Fprint(writer, `{"username":"neeraj"}`)
+		case request.URL.Path == "/articles/me/published":
+			fmt.Fprintf(writer, `[
+				{"id":1,"title":"Fresh","url":"https://dev.to/neeraj/fresh","comments_count":4,"published_at":%q},
+				{"id":2,"title":"Old","url":"https://dev.to/neeraj/old","comments_count":9,"published_at":"2020-01-01T00:00:00Z"},
+				{"id":3,"title":"Quiet","url":"https://dev.to/neeraj/quiet","comments_count":0,"published_at":%q}]`,
+				time.Now().UTC().Format(time.RFC3339), time.Now().UTC().Format(time.RFC3339))
+		case request.URL.Path == "/comments" && request.URL.Query().Get("a_id") == "1":
+			fmt.Fprint(writer, `[
+				{"id_code":"aa","body_html":"<p>Why not a mutex &amp; a map?</p>","user":{"username":"reader","name":"Reader One"},"children":[]},
+				{"id_code":"bb","body_html":"<p>Answered already</p>","user":{"username":"other"},"children":[
+					{"id_code":"cc","body_html":"<p>Thanks</p>","user":{"username":"Neeraj"},"children":[
+						{"id_code":"dd","body_html":"<p>Follow-up<br>question</p>","user":{"username":"other"},"children":[]}]}]},
+				{"id_code":"ee","body_html":"","user":{"username":""},"children":[]}]`)
+		default:
+			t.Errorf("unexpected request %s", request.URL)
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.Client())
+	client.DEVBase = server.URL
+
+	pending, err := client.PendingDEV(context.Background(), "key", time.Now().AddDate(0, 0, -30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 2 {
+		t.Fatalf("want 2 pending comments, got %d: %+v", len(pending), pending)
+	}
+	if pending[0].CommentID != "aa" || pending[0].Comment != "Why not a mutex & a map?" || pending[0].Author != "Reader One" {
+		t.Errorf("unexpected first comment: %+v", pending[0])
+	}
+	if pending[0].CommentURL != "https://dev.to/reader/comment/aa" {
+		t.Errorf("unexpected comment URL %q", pending[0].CommentURL)
+	}
+	if pending[1].CommentID != "dd" || pending[1].Comment != "Follow-up\nquestion" {
+		t.Errorf("unexpected second comment: %+v", pending[1])
+	}
+}
+
+const (
+	me   = "urn:li:person:me"
+	post = "urn:li:share:1"
+	top1 = "urn:li:comment:(urn:li:activity:9,1)"
+	top2 = "urn:li:comment:(urn:li:activity:9,2)"
+	top3 = "urn:li:comment:(urn:li:activity:9,3)"
+)
+
+func linkedInServer(t *testing.T, created *[]map[string]any) *httptest.Server {
+	threads := map[string]string{
+		post: fmt.Sprintf(`{"elements":[
+			{"actor":"urn:li:person:a","commentUrn":%q,"object":"urn:li:activity:9","message":{"text":"Unanswered"},"created":{"time":1}},
+			{"actor":"urn:li:person:b","commentUrn":%q,"object":"urn:li:activity:9","message":{"text":"Answered"},"created":{"time":2},"commentsSummary":{"aggregatedTotalComments":1}},
+			{"actor":"urn:li:person:c","commentUrn":%q,"object":"urn:li:activity:9","message":{"text":"Thread"},"created":{"time":3},"commentsSummary":{"aggregatedTotalComments":2}}]}`, top1, top2, top3),
+		top1: `{"elements":[]}`,
+		top2: fmt.Sprintf(`{"elements":[{"actor":%q,"commentUrn":"urn:li:comment:(urn:li:activity:9,20)","message":{"text":"Thanks"},"created":{"time":5}}]}`, me),
+		top3: fmt.Sprintf(`{"elements":[
+			{"actor":"urn:li:person:c","commentUrn":"urn:li:comment:(urn:li:activity:9,31)","message":{"text":"And another thing"},"created":{"time":9}},
+			{"actor":%q,"commentUrn":"urn:li:comment:(urn:li:activity:9,30)","message":{"text":"Reply"},"created":{"time":6}}]}`, me),
+	}
+	return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		// The URN must arrive percent-encoded, colons and parentheses included.
+		if strings.ContainsAny(request.URL.EscapedPath(), ":(),") {
+			t.Errorf("URN not encoded in %s", request.URL.EscapedPath())
+		}
+		target := strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/socialActions/"), "/comments")
+		if request.Method == http.MethodPost {
+			var body map[string]any
+			raw, _ := io.ReadAll(request.Body)
+			_ = json.Unmarshal(raw, &body)
+			*created = append(*created, body)
+			writer.WriteHeader(http.StatusCreated)
+			return
+		}
+		body, ok := threads[target]
+		if !ok {
+			http.Error(writer, `{"message":"not enough permissions"}`, http.StatusForbidden)
+			return
+		}
+		fmt.Fprint(writer, body)
+	}))
+}
+
+func TestLinkedInPendingAndPost(t *testing.T) {
+	var created []map[string]any
+	server := linkedInServer(t, &created)
+	defer server.Close()
+	client := NewClient(server.Client())
+	client.LinkedInBase = server.URL
+	auth := LinkedInAuth{Token: "t", AuthorURN: me, Version: "202601"}
+
+	pending, err := client.PendingLinkedIn(context.Background(), auth, []Post{{URN: post, Text: "post text"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 2 {
+		t.Fatalf("want 2 pending threads, got %d: %+v", len(pending), pending)
+	}
+	if pending[0].ParentID != top1 || pending[0].CommentID != top1 || pending[0].Object != "urn:li:activity:9" {
+		t.Errorf("unexpected first thread: %+v", pending[0])
+	}
+	// The newest comment in the thread is the one being answered.
+	if pending[1].ParentID != top3 || pending[1].Comment != "And another thing" {
+		t.Errorf("unexpected second thread: %+v", pending[1])
+	}
+
+	reply := pending[0]
+	reply.Reply = "Good question."
+	posted, err := client.PostLinkedIn(context.Background(), auth, reply)
+	if err != nil || !posted {
+		t.Fatalf("post: posted=%v err=%v", posted, err)
+	}
+	if len(created) != 1 || created[0]["parentComment"] != top1 || created[0]["actor"] != me || created[0]["object"] != "urn:li:activity:9" {
+		t.Errorf("unexpected create body: %+v", created)
+	}
+
+	// A thread the author already answered is never posted to again.
+	answered := Reply{Platform: PlatformLinkedIn, PostID: post, ParentID: top2, Object: "urn:li:activity:9", Reply: "Again"}
+	if posted, err := client.PostLinkedIn(context.Background(), auth, answered); err != nil || posted {
+		t.Errorf("answered thread: posted=%v err=%v", posted, err)
+	}
+	if len(created) != 1 {
+		t.Errorf("want 1 created comment, got %d", len(created))
+	}
+
+	if _, err := client.PendingLinkedIn(context.Background(), auth, []Post{{URN: "urn:li:share:404"}}); !errors.Is(err, ErrLinkedInRead) {
+		t.Errorf("want ErrLinkedInRead, got %v", err)
+	}
+}
+
+type fakeProvider struct{ reply string }
+
+func (f fakeProvider) Complete(context.Context, llm.Request) (llm.Response, error) {
+	return llm.Response{Content: []llm.Block{{Type: "text", Text: f.reply}}}, nil
+}
+func (fakeProvider) ModelName() string { return "fake" }
+
+func TestDraftFillsRepliesAndSkips(t *testing.T) {
+	provider := fakeProvider{reply: "Here you go:\n```json\n" + `[{"n":1,"reply":"Because the map is read-mostly."},{"n":2,"reply":"","skip_reason":"spam"}]` + "\n```"}
+	drafted, err := NewDrafter(provider).Draft(context.Background(), []Reply{
+		{Platform: PlatformDEV, PostID: "1", CommentID: "aa", Comment: "Why?"},
+		{Platform: PlatformDEV, PostID: "1", CommentID: "bb", Comment: "Buy followers"},
+		{Platform: PlatformDEV, PostID: "1", CommentID: "cc", Comment: "Not in the response"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if drafted[0].Reply != "Because the map is read-mostly." || drafted[0].Note != "" {
+		t.Errorf("unexpected draft: %+v", drafted[0])
+	}
+	if drafted[1].Reply != "" || drafted[1].Note != "spam" {
+		t.Errorf("unexpected skip: %+v", drafted[1])
+	}
+	if drafted[2].Reply != "" || drafted[2].Note == "" {
+		t.Errorf("unexpected missing answer: %+v", drafted[2])
+	}
+}

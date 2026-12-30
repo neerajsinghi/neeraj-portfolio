@@ -39,7 +39,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: content <generate|render|publish> [options]")
+		return errors.New("usage: content <generate|render|publish|comments> [options]")
 	}
 	switch args[0] {
 	case "generate":
@@ -48,6 +48,8 @@ func run(ctx context.Context, args []string) error {
 		return render(ctx, args[1:])
 	case "publish":
 		return publish(ctx, args[1:])
+	case "comments":
+		return commentsCommand(ctx, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}

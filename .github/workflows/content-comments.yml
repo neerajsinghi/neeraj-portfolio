@@ -1,0 +1,146 @@
+name: Content - Comment Replies
+
+# Looks for reader comments that have no answer yet on recent DEV articles and
+# LinkedIn posts, drafts a reply to each, and opens a pull request with the
+# batch. Nothing is posted here: merging that pull request is the approval,
+# and Content - Post Replies does the posting.
+#
+# While a reply pull request is open, new comments are added to it instead of
+# opening a second one.
+#
+# LinkedIn: reading comments needs the r_member_social permission, which
+# LinkedIn grants to few apps. Without it this run still handles DEV and says
+# in its summary that LinkedIn comments could not be read.
+#
+# Controls:
+#   - repository variable CONTENT_COMMENTS=false pauses the schedule
+#   - run manually at any time
+
+on:
+  schedule:
+    # Every three hours, off the hour.
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: content-comments
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.event_name == 'workflow_dispatch' || vars.CONTENT_COMMENTS != 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Continue the open reply batch, if there is one
+        id: batch
+        run: |
+          set -euo pipefail
+          branch="$(gh pr list --state open --base main --limit 50 --json headRefName,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not) | select(.headRefName | startswith("content/replies-"))][0].headRefName // ""')"
+          if [[ -n "$branch" ]]; then
+            git checkout "$branch"
+            # Pick up reply files merged since the batch was opened.
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git merge --no-edit origin/main
+            echo "existing=true" >> "$GITHUB_OUTPUT"
+          else
+            branch="content/replies-$(date -u +%Y-%m-%d-%H%M)"
+            echo "existing=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "file=content/replies/${branch#content/replies-}.json" >> "$GITHUB_OUTPUT"
+
+      - name: Collect recent LinkedIn posts
+        run: |
+          set -euo pipefail
+          # The publish workflows keep each post's id as a publish-result
+          # artifact; LinkedIn offers no way to list a member's own posts.
+          mkdir -p "$RUNNER_TEMP/published"
+          since="$(date -u -d '14 days ago' +%FT%TZ)"
+          gh api --paginate "repos/$GH_REPO/actions/artifacts?name=publish-result&per_page=100" \
+            --jq ".artifacts[] | select(.expired | not) | select(.created_at >= \"$since\") | .id" |
+          while read -r id; do
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/artifact.zip"
+            unzip -p "$RUNNER_TEMP/artifact.zip" publish-result.json > "$RUNNER_TEMP/published/$id.json" || rm -f "$RUNNER_TEMP/published/$id.json"
+          done
+          echo "LinkedIn posts on record: $(find "$RUNNER_TEMP/published" -name '*.json' | wc -l)"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Draft replies
+        id: draft
+        working-directory: backend
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          ANTHROPIC_HTTP_TIMEOUT: 180s
+          DEVTO_API_KEY: ${{ secrets.DEVTO_API_KEY }}
+          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
+          LINKEDIN_AUTHOR_URN: ${{ vars.LINKEDIN_AUTHOR_URN }}
+          LINKEDIN_VERSION: ${{ vars.LINKEDIN_VERSION }}
+          REPLY_FILE: ${{ steps.batch.outputs.file }}
+        run: |
+          set -euo pipefail
+          go run ./cmd/content comments draft \
+            --output "../$REPLY_FILE" --known-dir ../content/replies \
+            --publish-results "$RUNNER_TEMP/published" --repo-root .. | tee "$RUNNER_TEMP/summary.json"
+          echo "drafted=$(jq -r '(.drafted + .skipped)' "$RUNNER_TEMP/summary.json")" >> "$GITHUB_OUTPUT"
+          linkedin="$(jq -r '.linkedin' "$RUNNER_TEMP/summary.json")"
+          if [[ "$linkedin" == "unreadable" ]]; then
+            echo "::warning::LinkedIn comments could not be read: the token lacks r_member_social. DEV comments were still checked."
+          elif [[ "$linkedin" == "error" ]]; then
+            echo "::warning::LinkedIn comments could not be read; see the log. DEV comments were still checked."
+          fi
+          {
+            echo "### Comment check"
+            echo "- New comments: $(jq -r '.drafted' "$RUNNER_TEMP/summary.json") drafted, $(jq -r '.skipped' "$RUNNER_TEMP/summary.json") left unanswered on purpose"
+            echo "- DEV: $(jq -r '.devto' "$RUNNER_TEMP/summary.json")"
+            echo "- LinkedIn: $linkedin"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update the reply pull request
+        if: steps.draft.outputs.drafted != '0'
+        env:
+          BRANCH: ${{ steps.batch.outputs.branch }}
+          EXISTING: ${{ steps.batch.outputs.existing }}
+          REPLY_FILE: ${{ steps.batch.outputs.file }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [[ "$EXISTING" != "true" ]]; then
+            git checkout -b "$BRANCH"
+          fi
+          git add "$REPLY_FILE"
+          git commit -m "content: draft replies to new comments"
+          git push --set-upstream origin "$BRANCH"
+
+          {
+            echo "Drafted replies to reader comments. **Merging this pull request posts them**: LinkedIn replies through the API, DEV replies through a signed-in headless browser."
+            echo
+            echo "Edit \`$REPLY_FILE\` on this branch to change a reply. Set a \`reply\` to \`\"\"\` to leave that comment unanswered; do not delete the entry."
+            echo
+            # Comment text is written by strangers: keep it inside a quote
+            # block and strip anything that could mention or link.
+            jq -r '.replies[] | "#### \(.platform): [\(.post_title // .post_id)](\(.comment_url // .post_url // ""))\n\n**\(.author // "Reader")** wrote:\n\n\(.comment | gsub("@"; "@ ") | gsub("\n"; "\n> ") | "> " + .)\n\n" + (if .reply == "" then "_No reply: \(.note // "skipped")_" else "**Reply:**\n\n\(.reply | gsub("\n"; "\n> ") | "> " + .)" end) + "\n"' "$REPLY_FILE"
+          } > "$RUNNER_TEMP/body.md"
+          if [[ "$EXISTING" == "true" ]]; then
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --title "Comment replies: ${BRANCH#content/replies-}" --body-file "$RUNNER_TEMP/body.md" --base main --head "$BRANCH"
+          fi

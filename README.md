@@ -336,3 +336,12 @@ Public publishing requires `--approve`. Configure `DEVTO_API_KEY` and, for Linke
 
 For GitHub Actions, store `DEVTO_API_KEY` and `LINKEDIN_ACCESS_TOKEN` as repository secrets, and `LINKEDIN_AUTHOR_URN`, `LINKEDIN_VERSION`, and `ANTHROPIC_MODEL` as repository variables. The daily workflow also needs the repository setting **Allow GitHub Actions to create and approve pull requests** enabled. Tokens must never be committed to a draft bundle.
 
+### Comment replies
+
+`Content - Comment Replies` runs every three hours. It finds reader comments with no answer yet on DEV articles from the last 30 days and on LinkedIn posts from the last 14 days, drafts a reply to each, and opens a `content/replies-*` pull request with the batch (`content/replies/README.md` explains how to edit or decline a reply). Merging that pull request is the approval: `Content - Post Replies` then posts the replies. Set the repository variable `CONTENT_COMMENTS=false` to pause the schedule.
+
+- **DEV** has no API for writing comments, so replies are posted by a headless browser (`scripts/devto-reply`) signed in with the `DEVTO_COOKIES` repository secret: the `Cookie` request header copied from a signed-in dev.to tab. When that session expires the posting step fails and says so; replace the secret and re-run the workflow with the same file.
+- **LinkedIn** replies go through the API with the existing token, but reading comments needs the `r_member_social` permission, which LinkedIn grants to few apps. Without it the run reports that LinkedIn comments could not be read and handles DEV only.
+
+Both posting steps check the live thread first, so re-running a batch never answers a comment twice.
+
