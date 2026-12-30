@@ -92,3 +92,16 @@ func TestFindRepeat(t *testing.T) {
 		t.Fatal("FindRepeat() compared bundles of different types")
 	}
 }
+
+func TestParseBundleMarksArticleAsGenerated(t *testing.T) {
+	// The model may not grade its own work: whatever it returns, a freshly
+	// generated article is disclosed as fully AI-written.
+	raw := `{"title":"Why our ECS workers scaled to 40 tasks","slug":"ecs-overshoot","description":"A practical deep dive into rollout sequencing and readiness gates for production Kubernetes workloads.","tags":["go","aws"],"ai_disclosure":"no_ai","article_markdown":"This article body is intentionally longer than one hundred characters so ParseBundle accepts it during validation tests.","linkedin_post":"LinkedIn copy","social_post":"Social copy {{CANONICAL_URL}}"}`
+	bundle, err := ParseBundle(raw)
+	if err != nil {
+		t.Fatalf("ParseBundle() error = %v", err)
+	}
+	if bundle.AIDisclosure != AIGenerated {
+		t.Fatalf("ParseBundle() ai_disclosure = %q, want %q", bundle.AIDisclosure, AIGenerated)
+	}
+}

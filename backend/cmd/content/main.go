@@ -183,6 +183,11 @@ func publish(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Bundle files are written by the generator. One drafted before bundles
+	// carried a disclosure is still a model's article and is published as such.
+	if bundle.Type != "linkedin" && bundle.AIDisclosure == "" {
+		bundle.AIDisclosure = content.AIGenerated
+	}
 	// Matches the server's auto-derivation so drafts don't need canonical_url set manually.
 	// LinkedIn-only bundles have no blog page, so there is no canonical URL to derive.
 	if bundle.Type != "linkedin" && bundle.CanonicalURL == "" && bundle.Slug != "" {
