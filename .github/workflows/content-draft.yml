@@ -2,8 +2,13 @@ name: Content - Daily Draft
 
 on:
   schedule:
-    # 07:00 IST. Runs well ahead of Content - Timed Release (10:00 IST) so the
-    # day's draft is open and ready to go out in that slot.
+    # 07:00 IST. Runs well ahead of Content - Timed Release so the day's draft
+    # is open and ready to go out in that day's slot.
+    #
+    # Tuesday and Thursday produce an article (site, DEV, LinkedIn); every other
+    # day produces a LinkedIn-only post. Two articles a week is deliberate: DEV
+    # buries accounts that post daily, and each article needs its author in the
+    # comments. The days must match the DEV crons in content-release.yml.
     - cron: "30 1 * * *"
   workflow_dispatch:
     inputs:
@@ -12,11 +17,15 @@ on:
         required: false
         type: string
       type:
-        description: "Optional override: blog or linkedin (default alternates by day)"
+        description: "Optional override: blog or linkedin (default: blog on Tue/Thu, linkedin otherwise)"
         required: false
         type: choice
         options: ["", "blog", "linkedin"]
         default: ""
+      note:
+        description: "Blog only: what happened, with numbers and what changed. The article is built on it. Default: the oldest file in content/notes"
+        required: false
+        type: string
 
 jobs:
   draft:
@@ -53,21 +62,43 @@ jobs:
         env:
           INPUT_TOPIC: ${{ inputs.topic }}
           INPUT_TYPE: ${{ inputs.type }}
+          INPUT_NOTE: ${{ inputs.note }}
         run: |
           set -euo pipefail
           day="$(date -u +%F)"
-          day_of_year="$(date -u +%j)"
+          weekday="$(date -u +%u)" # 1 = Monday ... 7 = Sunday
+          week="$(date -u +%V)"
           topic="${INPUT_TOPIC:-}"
           kind="${INPUT_TYPE:-}"
           if [ -z "$kind" ]; then
-            if (( (10#$day_of_year) % 2 == 0 )); then
-              kind="linkedin"
+            case "$weekday" in
+              2|4) kind="blog" ;;
+              *) kind="linkedin" ;;
+            esac
+          fi
+
+          # An article starts from something that happened. The note comes from
+          # the manual input, else the oldest file queued in content/notes;
+          # without one the prompt falls back to a reproducible scenario and
+          # never invents an anecdote.
+          note_file=""
+          used_note=""
+          if [ "$kind" = "blog" ]; then
+            if [ -n "${INPUT_NOTE:-}" ]; then
+              note_file="$RUNNER_TEMP/note.md"
+              printf '%s\n' "$INPUT_NOTE" > "$note_file"
             else
-              kind="blog"
+              used_note="$(find content/notes -maxdepth 1 -type f -name '*.md' ! -name 'README.md' 2>/dev/null | sort | head -n 1)"
+              if [ -n "$used_note" ]; then
+                note_file="$PWD/$used_note"
+              fi
             fi
           fi
 
-          if [ -z "$topic" ] && [ "$kind" = "blog" ]; then
+          if [ -z "$topic" ] && [ -n "$note_file" ]; then
+            recent_titles="$(find content/drafts -type f -name '*.json' -mtime -90 -exec jq -r 'select((.type // "blog") == "blog") | .title' {} + 2>/dev/null | head -40 | tr '\n' '; ' || true)"
+            topic="The incident in the note. Find the single backend mechanism that explains it and make that the article's thesis; do not widen it into a survey of the technology. Avoid repeating these recent titles or their central thesis: ${recent_titles:-none}. Date context: $day"
+          elif [ -z "$topic" ] && [ "$kind" = "blog" ]; then
             pillars=(
               "Go runtime and internals: scheduler behavior, garbage collection, escape analysis, allocation, memory layout, reflection, or compiler tradeoffs"
               "Production Go concurrency: cancellation, backpressure, worker coordination, ownership, race prevention, goroutine leaks, or bounded parallelism"
@@ -84,12 +115,14 @@ jobs:
               "Security-conscious systems software: pure-Go versus cgo, binary distribution, license enforcement, usage metering, cryptographic integrity, or daemon design"
               "AI backend engineering: RAG pipelines, semantic retrieval, tool execution, evaluation, model gateways, prompt security, observability, or token-cost control"
             )
-            # Blog days are always odd day-of-year, so (day-1)/2 walks the pillar
-            # list sequentially instead of skipping every other entry.
-            pillar_index=$(( ((10#$day_of_year - 1) / 2) % ${#pillars[@]} ))
+            # Two articles a week: Tuesday takes the even slot and Thursday the
+            # odd one, so the pillar list is walked in order week after week.
+            slot=0
+            if [ "$weekday" = "4" ]; then slot=1; fi
+            pillar_index=$(( ((10#$week - 1) * 2 + slot) % ${#pillars[@]} ))
             pillar="${pillars[$pillar_index]}"
-            recent_titles="$(find content/drafts -type f -name '*.json' -mtime -90 -exec jq -r '.title' {} + 2>/dev/null | head -40 | tr '\n' '; ' || true)"
-            topic="Choose one narrow, advanced, production-focused article thesis within this pillar: $pillar. Ground the angle in Neeraj's background as a senior Go/backend engineer working across microservices, distributed systems, security, performance, MongoDB/Redis, AWS, containers, observability, SDKs, and backend AI integration. At least 70% of the article must be backend mechanics and tradeoffs. Prefer Go examples. Do not write a beginner tutorial, generic technology overview, career post, frontend article, or trend list. Avoid repeating these recent titles or their central thesis: ${recent_titles:-none}. Date context: $day"
+            recent_titles="$(find content/drafts -type f -name '*.json' -mtime -90 -exec jq -r 'select((.type // "blog") == "blog") | .title' {} + 2>/dev/null | head -40 | tr '\n' '; ' || true)"
+            topic="Choose one narrow, production-focused question within this pillar that a single short article can answer completely: $pillar. Pick something a reader can reproduce or check: a surprising number, a specific failure, or a comparison with a clear crossover point. Ground the angle in Neeraj's background as a senior Go/backend engineer working across microservices, distributed systems, security, performance, MongoDB/Redis, AWS, containers, observability, SDKs, and backend AI integration. Prefer Go examples. Do not write a beginner tutorial, generic technology overview, career post, frontend article, or trend list. Avoid repeating these recent titles or their central thesis: ${recent_titles:-none}. Date context: $day"
           elif [ -z "$topic" ]; then
             li_pillars=(
               "Career growth for backend/Go engineers: leveling up from mid to senior, technical decision-making, mentoring, or growing scope"
@@ -98,9 +131,13 @@ jobs:
               "Personal engineering philosophy: lessons learned building production systems, hard-won lessons, or opinions on tradeoffs"
               "Hiring and interviewing: what strong backend engineers demonstrate, how teams evaluate system design skills, or interview preparation insights"
             )
-            # LinkedIn-only days are always even day-of-year; day/2-1 walks the
-            # pool sequentially instead of skipping every other entry.
-            pillar_index=$(( ((10#$day_of_year / 2) - 1) % ${#li_pillars[@]} ))
+            # Five LinkedIn-only days a week and five themes: each day takes its
+            # own slot, shifted by the week number so a weekday is not tied to
+            # one theme forever.
+            case "$weekday" in
+              1) slot=0 ;; 3) slot=1 ;; 5) slot=2 ;; 6) slot=3 ;; *) slot=4 ;;
+            esac
+            pillar_index=$(( (10#$week + slot) % ${#li_pillars[@]} ))
             pillar="${li_pillars[$pillar_index]}"
             recent_titles="$(find content/drafts -type f -name '*.json' -mtime -60 -exec jq -r 'select(.type == "linkedin") | .title' {} + 2>/dev/null | head -20 | tr '\n' '; ' || true)"
             topic="Write about this theme: $pillar. Avoid repeating these recent post topics: ${recent_titles:-none}. Date context: $day"
@@ -108,9 +145,24 @@ jobs:
 
           output="content/drafts/$day.json"
           cd backend
+          # Built once so the generator's own exit code survives: `go run`
+          # reports every failure as 1.
+          go build -o "$RUNNER_TEMP/content-cli" ./cmd/content
+          generate_args=(generate --topic "$topic" --type "$kind" --output "../$output" --recent-dir ../content/drafts --repeat-days 90)
+          if [ -n "$note_file" ]; then
+            generate_args+=(--note-file "$note_file")
+          fi
           for attempt in 1 2 3; do
-            if go run ./cmd/content generate --topic "$topic" --type "$kind" --output "../$output"; then
+            status=0
+            "$RUNNER_TEMP/content-cli" "${generate_args[@]}" || status=$?
+            if [ "$status" -eq 0 ]; then
               break
+            fi
+            if [ "$status" -eq 3 ]; then
+              # The generator already retried with the repeated topics ruled
+              # out; asking again would only spend more tokens.
+              echo "::error::Every draft repeated a topic from the last 90 days. Run this workflow with a specific topic or note."
+              exit 1
             fi
             if [ "$attempt" -eq 3 ]; then
               echo "Content generation failed after $attempt attempts."
@@ -129,6 +181,7 @@ jobs:
           echo "day=$day" >> "$GITHUB_OUTPUT"
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           echo "output=$output" >> "$GITHUB_OUTPUT"
+          echo "used_note=$used_note" >> "$GITHUB_OUTPUT"
 
       - name: Open review pull request
         env:
@@ -136,6 +189,7 @@ jobs:
           DAY: ${{ steps.draft.outputs.day }}
           KIND: ${{ steps.draft.outputs.kind }}
           OUTPUT: ${{ steps.draft.outputs.output }}
+          USED_NOTE: ${{ steps.draft.outputs.used_note }}
         run: |
           set -euo pipefail
           branch="content/draft-$DAY-${GITHUB_RUN_ID}"
@@ -143,12 +197,22 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           git add "$OUTPUT" "content/images/$DAY"
+          if [ -n "$USED_NOTE" ]; then
+            # The note is spent once its article is drafted; removing it in the
+            # same PR keeps it from producing a second article.
+            git rm --quiet "$USED_NOTE"
+          fi
           git commit -m "content: add daily $KIND draft for $DAY"
           git push --set-upstream origin "$branch"
-          release="Content - Timed Release merges the oldest open draft once a day at the best posting slot; add the \`hold\` label to keep this one back, or edit the bundle on this branch before then. Images are under content/images/$DAY."
+          release="Content - Timed Release merges one open draft a day (articles on Tuesday and Thursday evening IST, LinkedIn posts on the other mornings); add the \`hold\` label to keep this one back, or edit the bundle on this branch before then. Images are under content/images/$DAY."
           if [ "$KIND" = "linkedin" ]; then
             body="LinkedIn-only bundle with its image card. It has no article and is never published to DEV. Merging this PR approves it and posts it to LinkedIn right away. $release"
           else
-            body="Daily article bundle with cover and diagrams. A manual merge only imports it as an admin draft; the timed release also publishes it on the site, DEV, and LinkedIn. $release"
+            body="Article bundle with its cover. A manual merge only imports it as an admin draft; the timed release also publishes it on the site, DEV, and LinkedIn. Before it goes out: rewrite the opening in your own words, and be around for the first hours to answer comments. $release"
+            if [ -n "$USED_NOTE" ]; then
+              body="$body Built on the note \`$USED_NOTE\`, which this PR removes."
+            else
+              body="$body No incident note was queued, so this one opens with a reproducible scenario instead of something that happened to you; add a file to content/notes to change that."
+            fi
           fi
           gh pr create --title "Content draft ($KIND): $DAY" --body "$body" --base main --head "$branch"

@@ -1,13 +1,19 @@
 name: Content - Timed Release
 
-# Merges one open content draft a day at the slot with the best LinkedIn reach,
-# then publishes it. Oldest draft first, so a backlog drains one post per day;
-# once it is empty the draft generated that morning goes out the same day.
+# Merges one open content draft a day, then publishes it. Oldest draft first,
+# so a backlog drains one post per day; once it is empty the draft generated
+# that morning goes out the same day.
 #
-# Slot: weekday mid-morning in the audience's timezone is the most consistent
-# window across the 2026 posting-time studies (Tue-Thu strongest). 04:20 UTC is
-# 09:50 IST, and GitHub usually starts scheduled runs a few minutes late, so
-# posts land around 10:00 IST. Change the cron to move the slot.
+# Two slots (GitHub usually starts scheduled runs a few minutes late):
+#   - Tuesday and Thursday, 12:50 UTC (18:20 IST): the article slot. The article
+#     goes to the site, DEV, and LinkedIn. 13:00 UTC is the European afternoon
+#     and the US morning, when DEV is busiest, and it is an hour the author can
+#     spend answering comments, which is what DEV's feed rewards.
+#   - Every other day, 04:20 UTC (09:50 IST): the LinkedIn-only slot, weekday
+#     mid-morning in the audience's timezone.
+# Articles are released only in the article slot, so DEV gets at most two posts
+# a week. To move a slot or the article days, change the crons here, ARTICLE_DAYS
+# below, and the weekday rule in content-draft.yml together.
 #
 # Controls:
 #   - repository variable CONTENT_AUTO_RELEASE=false pauses the schedule
@@ -16,7 +22,8 @@ name: Content - Timed Release
 
 on:
   schedule:
-    - cron: "20 4 * * *"
+    - cron: "50 12 * * 2,4"
+    - cron: "20 4 * * 0,1,3,5,6"
   workflow_dispatch:
     inputs:
       pr:
@@ -25,6 +32,11 @@ on:
         type: string
       force:
         description: "Release even if a draft was already released today"
+        required: false
+        default: false
+        type: boolean
+      devto:
+        description: "With a PR number: send an article to DEV even outside Tuesday/Thursday"
         required: false
         default: false
         type: boolean
@@ -48,6 +60,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           INPUT_PR: ${{ inputs.pr }}
           FORCE: ${{ inputs.force }}
+          FORCE_DEVTO: ${{ inputs.devto }}
+          # ISO weekdays (1 = Monday) on which articles go out, in UTC.
+          ARTICLE_DAYS: "2 4"
           RELEASE_TZ: ${{ vars.CONTENT_RELEASE_TZ || 'Asia/Kolkata' }}
         run: |
           set -euo pipefail
@@ -70,20 +85,33 @@ jobs:
             fi
           fi
 
+          article_day=false
+          if [[ " $ARTICLE_DAYS " == *" $(date -u +%u) "* ]]; then
+            article_day=true
+          fi
+
           if [[ -n "$INPUT_PR" ]]; then
             candidates=("$INPUT_PR")
           else
+            # Article days take the oldest article first and fall back to a
+            # LinkedIn post; other days never release an article, so it waits
+            # for the next article slot instead of going out without DEV.
+            if [[ "$article_day" == "true" ]]; then
+              order='sort_by([(.title | startswith("Content draft (blog)") | not), .createdAt])'
+            else
+              order='map(select(.title | startswith("Content draft (blog)") | not)) | sort_by(.createdAt)'
+            fi
             candidates=()
             while read -r number; do
               [[ -n "$number" ]] && candidates+=("$number")
             done < <(gh pr list --state open --base main --limit 200 \
-              --json number,headRefName,createdAt,isCrossRepository,isDraft,labels \
-              --jq '[.[]
-                | select(.headRefName | startswith("content/draft-"))
+              --json number,title,headRefName,createdAt,isCrossRepository,isDraft,labels \
+              --jq "[.[]
+                | select(.headRefName | startswith(\"content/draft-\"))
                 | select(.isCrossRepository | not)
                 | select(.isDraft | not)
-                | select([.labels[].name] | index("hold") | not)]
-                | sort_by(.createdAt) | .[].number')
+                | select([.labels[].name] | index(\"hold\") | not)]
+                | $order | .[].number")
           fi
           if [[ ${#candidates[@]} -eq 0 ]]; then
             echo "No open content drafts to release."
@@ -101,18 +129,20 @@ jobs:
             fi
 
             # Merging publishes publicly, so a draft may only touch its own
-            # bundle and images; anything else needs a human.
+            # bundle, images, and spent note; anything else needs a human.
             bundles=()
             unexpected=""
             while read -r path; do
               if [[ "$path" =~ ^content/drafts/[A-Za-z0-9._-]+\.json$ ]]; then
                 bundles+=("$path")
+              elif [[ "$path" =~ ^content/notes/[A-Za-z0-9._-]+\.md$ ]]; then
+                : # the incident note the draft was built on, removed by its PR
               elif [[ ! "$path" =~ ^content/images/[A-Za-z0-9._/-]+\.png$ ]]; then
                 unexpected="$path"
               fi
             done < <(jq -r '.files[].path' <<<"$info")
             if [[ -n "$unexpected" || ${#bundles[@]} -ne 1 ]]; then
-              echo "::warning::Skipping #$number: expected exactly one bundle plus images (unexpected: ${unexpected:-none}, bundles: ${#bundles[@]})."
+              echo "::warning::Skipping #$number: expected exactly one bundle plus images and its note (unexpected: ${unexpected:-none}, bundles: ${#bundles[@]})."
               continue
             fi
             if [[ "$(jq -r '.mergeable' <<<"$info")" == "CONFLICTING" ]]; then
@@ -120,15 +150,21 @@ jobs:
               continue
             fi
 
+            # DEV only on article days, unless a manual run asks for it.
+            platforms="linkedin"
+            if [[ "$article_day" == "true" || "$FORCE_DEVTO" == "true" ]]; then
+              platforms="devto,linkedin"
+            fi
+
             gh pr merge "$number" --merge --delete-branch
             # A merge made with the workflow token does not fire push-triggered
             # workflows, so start the import/publish chain explicitly.
-            gh workflow run content-import.yml --ref main -f "file=${bundles[0]}" -f publish=true
+            gh workflow run content-import.yml --ref main -f "file=${bundles[0]}" -f publish=true -f "platforms=$platforms"
             {
               echo "### Released #$number"
               echo "$title"
               echo
-              echo "Bundle: \`${bundles[0]}\` — publishing continues in **Content - Import Approved Draft**."
+              echo "Bundle: \`${bundles[0]}\` — publishing continues in **Content - Import Approved Draft** (article platforms: $platforms)."
               echo "Drafts still queued: $(( ${#candidates[@]} - 1 ))"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0

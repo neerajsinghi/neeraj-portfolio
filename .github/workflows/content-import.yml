@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      platforms:
+        description: "Blog bundles with publish: where the article goes after the site (devto,linkedin or linkedin)"
+        required: false
+        default: "devto,linkedin"
+        type: string
 
 jobs:
   import:
@@ -34,6 +39,7 @@ jobs:
           CONTENT_IMPORT_TOKEN: ${{ secrets.CONTENT_IMPORT_TOKEN }}
           REQUESTED_FILE: ${{ inputs.file }}
           PUBLISH: ${{ inputs.publish }}
+          PLATFORMS: ${{ inputs.platforms || 'devto,linkedin' }}
           BEFORE_SHA: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,6 +53,10 @@ jobs:
             files=("$REQUESTED_FILE")
           else
             mapfile -t files < <(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- 'content/drafts/*.json')
+          fi
+          if [[ ! "$PLATFORMS" =~ ^(devto|linkedin)(,(devto|linkedin))?$ ]]; then
+            echo "Invalid platforms: $PLATFORMS (want devto,linkedin or one of them)" >&2
+            exit 1
           fi
           if [[ ${#files[@]} -eq 0 ]]; then
             echo "No content bundles found in a content-triggered import run" >&2
@@ -92,5 +102,5 @@ jobs:
               exit 1
             fi
             echo "Published $file on the site - triggering Content - Publish Approved"
-            gh workflow run content-publish.yml --ref main -f "file=$file" -f platforms=devto,linkedin -f approve=true
+            gh workflow run content-publish.yml --ref main -f "file=$file" -f "platforms=$PLATFORMS" -f approve=true
           done

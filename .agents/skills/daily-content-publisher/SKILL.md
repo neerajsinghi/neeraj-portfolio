@@ -9,14 +9,21 @@ metadata:
 
 ## Workflow
 
-1. Pick one narrow, advanced problem for senior backend and Go engineers from the editorial pillars below.
-2. Check existing drafts before selecting a topic. Avoid repeating the same thesis within 90 days.
+1. Start from something that happened. Ask Neeraj for a short note (what broke or surprised, the numbers, what changed) or use the oldest file in `content/notes`. Without a note, pick one narrow question from the editorial pillars that a reader can reproduce, and never invent an anecdote.
+2. Check existing drafts before selecting a topic. `generate --recent-dir ../content/drafts` rejects a draft that repeats a topic from the last 90 days.
 3. Research claims that may have changed. Prefer official documentation and primary sources.
-4. Generate a canonical bundle with `go run ./cmd/content generate` from `backend`, then run `go run ./cmd/content render` to draw its cover card and Mermaid diagrams.
+4. Generate a canonical bundle with `go run ./cmd/content generate --note "..." --recent-dir ../content/drafts` from `backend`, then run `go run ./cmd/content render` to draw its cover card and Mermaid diagrams.
 5. Review the JSON bundle against the quality gate below. Edit the bundle directly when corrections are needed.
 6. Present the draft and adaptations for approval.
 7. Publish only after explicit approval. Use `--approve` for public writes.
 8. Record returned URLs. Export the Markdown and social copy for manual-only platforms.
+
+## DEV Cadence
+
+- Two articles a week, Tuesday and Thursday at about 18:30 IST. Daily posting gets an account buried on DEV; the other days carry LinkedIn-only posts.
+- DEV gets technical articles only. Career, hiring, leadership, and opinion posts stay on LinkedIn; the publisher refuses them.
+- Each article takes one of three shapes: a puzzle (a surprising number, then the mechanism), an incident story (what broke, the evidence, the cause, the change), or a measured comparison (two approaches, runnable code, where each wins).
+- The author answers every comment within a few hours and comments on other `go` and `distributedsystems` posts on publishing days. Reach on DEV follows conversation, not volume.
 
 ## Editorial Positioning
 
@@ -49,7 +56,9 @@ Rotate across these areas while selecting a different thesis within each pillar:
 
 ## Quality Gate
 
-- The title makes one specific promise in 70 characters or fewer and avoids clickbait. It is not shaped like "Topic: A, B, and the C Problem" and does not end in "Problem", "Trap", "Boundary", or "Tradeoff"; consecutive posts do not share a title shape.
+- The article is 600 to 1,000 words on one idea, and its first two sentences state the concrete situation. No "In this article" openings.
+- Personal claims come only from the note the article was built on; an article without a note opens with a reproducible scenario and claims no first-hand experience.
+- The title makes one specific claim or asks one question in 40 to 60 characters (never more than 70), with a number when the article has one, and avoids clickbait. It is not shaped like "Topic: A, B, and the C Problem" and does not end in "Problem", "Trap", "Boundary", or "Tradeoff"; consecutive posts do not share a title shape.
 - The article body does not repeat the title as a `#` heading; the site and DEV render the title themselves.
 - The article has one defensible thesis, concrete examples, and meaningful tradeoffs.
 - Claims about Neeraj are supported by repository profile or knowledge-base facts.
@@ -58,9 +67,9 @@ Rotate across these areas while selecting a different thesis within each pillar:
 - The conclusion adds a decision framework or next action instead of repeating the introduction.
 - The article ends with one specific question to the reader about the central tradeoff, answerable from production experience. Reply to the comments it draws; unanswered comments waste the question.
 - The description is useful in search results.
-- Tags: no more than four. `go` when the article has Go code, then the specific technologies or topics readers follow (`kafka`, `redis`, `kubernetes`, `aws`, `security`, `distributedsystems`, `llm`), and at most one broad tag from `backend`, `architecture`, `performance`, `programming`.
+- Tags: three or four, only from the allow-list in `backend/internal/content/tags.go`. `go` when the article has Go code, then the specific technologies or topics readers follow (`kafka`, `redis`, `kubernetes`, `aws`, `security`, `distributedsystems`, `llm`), and at most one broad tag from `backend`, `architecture`, `performance`, `programming`. Anything else is dropped before publishing. Add a tag to the allow-list only after confirming it has regular posts on DEV.
 - The bundle has a rendered cover. DEV falls back to the site's Open Graph card when a post has none.
-- Each diagram shows something the prose depends on (a flow, architecture, or state machine), is laid out top-to-bottom, and has accurate alt text.
+- At most one diagram per article. It shows something the prose depends on (a flow, architecture, or state machine), is laid out top-to-bottom, and has accurate alt text.
 - LinkedIn copy is useful without requiring the click and stays below 2,500 characters.
 - Social copy stays below 280 characters.
 - The article URL is canonical on syndication targets that support canonical metadata.
