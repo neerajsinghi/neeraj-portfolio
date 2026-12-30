@@ -2,8 +2,10 @@
 //
 // DEV's API can read comments but has no endpoint that writes one, so this
 // drives the site the way a reader would: open the comment, press Reply, type,
-// submit. It signs in with the session cookies in DEVTO_COOKIES and then
-// confirms each reply through the public API instead of trusting the click.
+// submit. It signs in with the session cookies in DEVTO_COOKIES and takes
+// DEV's answer to the submit as the result: the new comment, or an error.
+// DEV's public API is cached and can lag, so it is used only to skip comments
+// already answered and to check the AI disclosure afterwards.
 //
 //   DEVTO_COOKIES  the Cookie header of a signed-in dev.to tab ("a=1; b=2")
 //   DEVTO_API_KEY  used only to learn which username is the author
@@ -12,8 +14,9 @@
 //                  (default: drafted by a model, approved by the author),
 //                  no_ai, or fully_autonomous
 //
-// Every reply is posted with DEV's AI disclosure set, and the run fails if DEV
-// did not record it.
+// Every reply is posted with DEV's AI disclosure set. The run fails if DEV
+// recorded a different level, and warns if the API did not show the new
+// comment in time to check.
 //
 // Usage: node reply.mjs <reply-file> [screenshot-dir]
 
@@ -21,6 +24,7 @@ import { readFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
 import { disclosureLevel, isCommentCreation, withDisclosure } from "./disclosure.mjs";
+import { submitOutcome } from "./submit.mjs";
 
 const SITE = "https://dev.to";
 const [file, shots = "devto-reply-output"] = process.argv.slice(2);
@@ -50,6 +54,20 @@ async function authorReply(idCode, username) {
   return (comment.children ?? []).find(
     (child) => child.user?.username?.toLowerCase() === username.toLowerCase(),
   );
+}
+
+// DEV's public API is cached, so a comment posted a moment ago may not be
+// there yet. Returns the comment once the API has it, or undefined after
+// about half a minute.
+async function publishedComment(page, idCode) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      return await api(`/comments/${idCode}`);
+    } catch {
+      await page.waitForTimeout(3_000);
+    }
+  }
+  return undefined;
 }
 
 // The reply form's own request carries no AI disclosure, so add it on the way
@@ -119,9 +137,21 @@ async function postReply(page, reply) {
   await area.fill(reply.reply);
   if (dryRun) return "dry run";
 
+  // DEV answers the form's request with the new comment or an error. That
+  // answer, not the cached public API, says whether the reply was posted.
+  const isSubmit = (request) => isCommentCreation(request.method(), request.url(), SITE);
+  const answered = page
+    .waitForResponse((response) => isSubmit(response.request()), { timeout: 45_000 })
+    .then(async (response) => ({ status: response.status(), body: await response.text().catch(() => "") }));
+  // A request the disclosure route blocked never gets an answer.
+  const dropped = page.waitForEvent("requestfailed", { predicate: isSubmit, timeout: 45_000 }).then(() => null);
+  answered.catch(() => {});
+  dropped.catch(() => {});
+
   const form = page.locator("form").filter({ has: area });
   await form.locator('button[type="submit"]').first().click();
-  return "submitted";
+  // null: the request was dropped, or DEV did not answer in time.
+  return Promise.any([answered, dropped]).catch(() => null);
 }
 
 async function main() {
@@ -131,7 +161,7 @@ async function main() {
     (reply) => reply.platform === "devto" && reply.reply?.trim() && reply.comment_id && reply.comment_url,
   );
   if (replies.length === 0) {
-    console.log(JSON.stringify({ posted: 0, already_answered: 0, failed: 0 }));
+    console.log(JSON.stringify({ posted: 0, already_answered: 0, failed: 0, disclosure_unconfirmed: 0 }));
     return;
   }
   if (!process.env.DEVTO_COOKIES) fail("DEVTO_COOKIES is required");
@@ -151,7 +181,7 @@ async function main() {
   const page = await context.newPage();
   const disclosure = await discloseAI(page, level);
 
-  const counts = { posted: 0, already_answered: 0, failed: 0 };
+  const counts = { posted: 0, already_answered: 0, failed: 0, disclosure_unconfirmed: 0 };
   for (const reply of replies) {
     const label = `${reply.comment_id} (${reply.post_title ?? reply.post_id})`;
     try {
@@ -165,24 +195,42 @@ async function main() {
         console.log(`dry run, not submitted: ${label}`);
         continue;
       }
-      let posted;
-      for (let attempt = 0; attempt < 10 && !posted && !disclosure.blocked; attempt++) {
-        await page.waitForTimeout(3_000);
-        posted = await authorReply(reply.comment_id, username);
-      }
       if (disclosure.blocked) {
         const reason = disclosure.blocked;
         disclosure.blocked = "";
         throw new Error(`not posted, because the AI disclosure could not be added: ${reason}`);
       }
-      if (!posted) throw new Error("submitted, but the reply did not appear on DEV");
-      if (posted.ai_disclosure_level !== level) {
+      if (!outcome) {
+        throw new Error("DEV did not answer the submit, so it is not known whether the reply was posted; check the thread before re-running");
+      }
+      const result = submitOutcome(outcome.status, outcome.body);
+      if (result.kind === "duplicate") {
+        // DEV refuses the same text twice under one comment, so an earlier
+        // run posted this reply and the API had not caught up.
+        counts.already_answered++;
+        console.log(`already answered (DEV has this exact reply): ${label}`);
+        continue;
+      }
+      if (result.kind === "failed") throw new Error(result.reason);
+
+      // Posted. Only the disclosure is left to check, and only the public
+      // API shows it.
+      const posted = await publishedComment(page, result.idCode);
+      if (posted && posted.ai_disclosure_level !== level) {
         throw new Error(
           `posted, but DEV recorded its AI disclosure as "${posted.ai_disclosure_level}" instead of "${level}"; set it on the comment by hand`,
         );
       }
       counts.posted++;
-      console.log(`posted with AI disclosure ${level}: ${label}`);
+      if (posted) {
+        console.log(`posted with AI disclosure ${level}: ${label}`);
+      } else {
+        counts.disclosure_unconfirmed++;
+        console.log(`posted: ${label}`);
+        console.log(
+          `::warning title=DEV reply posted, disclosure not confirmed::${SITE}/comment/${result.idCode} is posted, but DEV's API did not show it in time to confirm its AI disclosure (${level}). Check the tag on the comment.`,
+        );
+      }
       // A reader does not answer ten comments in ten seconds.
       await page.waitForTimeout(20_000);
     } catch (error) {
