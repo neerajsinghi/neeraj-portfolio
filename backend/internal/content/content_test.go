@@ -15,6 +15,9 @@ func TestParseBundleAcceptsFencedJSON(t *testing.T) {
 	if bundle.Slug != "reliable-go-services" {
 		t.Fatalf("ParseBundle() slug = %q", bundle.Slug)
 	}
+	if strings.HasPrefix(bundle.Article, "#") {
+		t.Fatalf("ParseBundle() kept the duplicate title heading: %q", bundle.Article)
+	}
 }
 
 func TestParseBundleRejectsIncompleteBundle(t *testing.T) {

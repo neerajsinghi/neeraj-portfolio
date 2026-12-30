@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import BlogHeader from "../../../components/BlogHeader";
-import { getBlogPost } from "../../../lib/blogs";
+import { getBlogPost, stripLeadingTitle } from "../../../lib/blogs";
 import { siteUrl } from "../../../lib/site";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -106,7 +106,7 @@ export default async function BlogDetailPage({ params }: Props) {
                                 },
                             }}
                         >
-                            {post.content_markdown || ""}
+                            {stripLeadingTitle(post.content_markdown || "")}
                         </ReactMarkdown>
                     </div>
                     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(articleData).replace(/</g, "\\u003c") }} />
