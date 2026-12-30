@@ -217,13 +217,43 @@ var (
 	markdownStarEmphasis  = regexp.MustCompile(`(^|[^\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*($|[^\w*])`)
 	markdownUnderEmphasis = regexp.MustCompile(`(^|[^\w_])_([^\s_](?:[^_\n]*[^\s_])?)_($|[^\w_])`)
 	spareBlankLines       = regexp.MustCompile(`\n{3,}`)
+	paragraphBreak        = regexp.MustCompile(`\n[ \t]*\n`)
+	boldLeadIn            = regexp.MustCompile(`^[ \t]*(?:\*\*|__)([^*_\n][^\n]*?)(?:\*\*|__)[ \t]*`)
 )
 
+// numberLeadIns gives each paragraph that opens with a bold label a numbered
+// line of its own, so the points of a list post still stand out once the
+// bold markers are gone. A post with fewer than two such paragraphs is left
+// alone.
+func numberLeadIns(text string) string {
+	paragraphs := paragraphBreak.Split(text, -1)
+	var labelled []int
+	for index, paragraph := range paragraphs {
+		if boldLeadIn.MatchString(paragraph) {
+			labelled = append(labelled, index)
+		}
+	}
+	if len(labelled) < 2 {
+		return text
+	}
+	for number, index := range labelled {
+		match := boldLeadIn.FindStringSubmatch(paragraphs[index])
+		line := fmt.Sprintf("%d. %s", number+1, strings.TrimSpace(match[1]))
+		if rest := strings.TrimSpace(paragraphs[index][len(match[0]):]); rest != "" {
+			line += "\n" + rest
+		}
+		paragraphs[index] = line
+	}
+	return strings.Join(paragraphs, "\n\n")
+}
+
 // plainLinkedInText removes Markdown, which LinkedIn shows as literal symbols.
+// Bold labels that open two or more paragraphs become numbered lines instead.
 func plainLinkedInText(text string) string {
 	text = markdownFence.ReplaceAllString(text, "")
 	text = markdownImage.ReplaceAllString(text, "")
 	text = markdownLink.ReplaceAllString(text, "$1 $2")
+	text = numberLeadIns(text)
 	text = markdownBold.ReplaceAllString(text, "$2")
 	text = markdownStrike.ReplaceAllString(text, "$1")
 	text = markdownRule.ReplaceAllString(text, "")
