@@ -54,6 +54,18 @@ type Reply struct {
 	Note string `json:"note,omitempty"`
 	// Context is the post text the drafter sees; it is not written to the file.
 	Context string `json:"-"`
+	// Thread is the conversation above the comment, oldest first, for the
+	// drafter; it is not written to the file.
+	Thread []Earlier `json:"-"`
+}
+
+// Earlier is one comment above the comment being answered.
+type Earlier struct {
+	// Author is empty when the platform does not name the commenter.
+	Author string
+	Text   string
+	// Mine marks the post author's own comment.
+	Mine bool
 }
 
 // File is a batch of drafted replies, reviewed as a pull request.
@@ -207,23 +219,39 @@ func (c *Client) PendingDEV(ctx context.Context, apiKey string, since time.Time)
 		if article.Description != "" {
 			postText += "\n\n" + article.Description
 		}
-		collectDEV(tree, "", me.Username, func(comment devComment) {
+		collectDEV(tree, nil, me.Username, func(comment devComment, above []devComment) {
+			var thread []Earlier
+			for _, earlier := range above {
+				// Deleted and hidden comments have nothing to show.
+				if text := strings.TrimSpace(PlainText(earlier.BodyHTML)); text != "" {
+					thread = append(thread, Earlier{
+						Author: firstNonEmpty(earlier.User.Name, earlier.User.Username), Text: text,
+						Mine: strings.EqualFold(earlier.User.Username, me.Username),
+					})
+				}
+			}
 			pending = append(pending, Reply{
 				Platform: PlatformDEV, PostID: fmt.Sprint(article.ID), PostTitle: article.Title, PostURL: article.URL,
 				CommentID:  comment.IDCode,
 				CommentURL: "https://dev.to/" + comment.User.Username + "/comment/" + comment.IDCode,
 				Author:     firstNonEmpty(comment.User.Name, comment.User.Username),
-				Comment:    PlainText(comment.BodyHTML), Context: postText,
+				Comment:    PlainText(comment.BodyHTML), Context: postText, Thread: thread,
 			})
 		})
 	}
 	return pending, nil
 }
 
-// collectDEV walks a comment tree. parent is the username of the comment the
-// tree's comments reply to: "" at the top level, where they reply to the
-// article, and also under a deleted comment, where nobody can say.
-func collectDEV(tree []devComment, parent, me string, add func(devComment)) {
+// collectDEV walks a comment tree. above is the chain of comments the tree's
+// comments sit under, outermost first; the last one is the comment they reply
+// to. At the top level they reply to the article, and under a deleted comment
+// nobody can say whom they reply to. add gets each pending comment with its
+// chain, which it must not keep past the call.
+func collectDEV(tree []devComment, above []devComment, me string, add func(comment devComment, above []devComment)) {
+	parent := ""
+	if len(above) > 0 {
+		parent = above[len(above)-1].User.Username
+	}
 	for _, comment := range tree {
 		text := strings.TrimSpace(PlainText(comment.BodyHTML))
 		toAuthor := parent == "" || strings.EqualFold(parent, me) || mentions(text, me)
@@ -237,10 +265,10 @@ func collectDEV(tree []devComment, parent, me string, add func(devComment)) {
 				}
 			}
 			if !answered {
-				add(comment)
+				add(comment, above)
 			}
 		}
-		collectDEV(comment.Children, comment.User.Username, me, add)
+		collectDEV(comment.Children, append(above[:len(above):len(above)], comment), me, add)
 	}
 }
 
@@ -378,6 +406,7 @@ func (c *Client) PendingLinkedIn(ctx context.Context, auth LinkedInAuth, posts [
 		}
 		for _, top := range threads {
 			last := top
+			var thread []Earlier
 			if top.CommentsSummary.Total > 0 {
 				children, err := c.linkedInComments(ctx, top.CommentURN, auth)
 				if err != nil {
@@ -389,6 +418,12 @@ func (c *Client) PendingLinkedIn(ctx context.Context, auth LinkedInAuth, posts [
 				}
 				if joined {
 					last = children[len(children)-1]
+					// LinkedIn gives commenters as URNs, not names.
+					for _, earlier := range append([]linkedInComment{top}, children[:len(children)-1]...) {
+						if text := strings.TrimSpace(earlier.Message.Text); text != "" {
+							thread = append(thread, Earlier{Text: text, Mine: earlier.Actor == auth.AuthorURN})
+						}
+					}
 				}
 			}
 			if last.Actor == auth.AuthorURN || strings.TrimSpace(last.Message.Text) == "" {
@@ -397,7 +432,7 @@ func (c *Client) PendingLinkedIn(ctx context.Context, auth LinkedInAuth, posts [
 			pending = append(pending, Reply{
 				Platform: PlatformLinkedIn, PostID: post.URN, PostTitle: post.Title, PostURL: post.URL,
 				CommentID: last.CommentURN, ParentID: top.CommentURN, Object: firstNonEmpty(top.Object, last.Object),
-				Comment: strings.TrimSpace(last.Message.Text), Context: post.Text,
+				Comment: strings.TrimSpace(last.Message.Text), Context: post.Text, Thread: thread,
 			})
 		}
 	}

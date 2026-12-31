@@ -10,6 +10,12 @@ conversation and gets no draft, unless the reply mentions you on DEV. LinkedIn
 does not say which comment a reply answers, so in a thread you have not joined
 the draft answers the top comment and the replies under it are left alone.
 
+When a comment continues a conversation, the model is shown the comments above
+it, including your own earlier replies, so a follow-up is answered in context.
+
+A comment whose draft could not be read from the model is left out of the batch
+and tried again on the next check; that run shows a warning.
+
 A LinkedIn reply always lands at the end of its thread. If someone has
 commented there since the reply was drafted, it is not posted, because it would
 read as an answer to the wrong comment; the posting run shows a warning and the

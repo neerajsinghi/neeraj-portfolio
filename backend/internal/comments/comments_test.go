@@ -67,6 +67,11 @@ func TestPendingDEVSkipsAnsweredAndOwnComments(t *testing.T) {
 	if pending[1].CommentID != "dd" || pending[1].Comment != "Follow-up\nquestion" {
 		t.Errorf("unexpected second comment: %+v", pending[1])
 	}
+	// The follow-up carries the conversation above it; a top-level comment has none.
+	want := []Earlier{{Author: "other", Text: "Answered already"}, {Author: "Neeraj", Text: "Thanks", Mine: true}}
+	if len(pending[0].Thread) != 0 || fmt.Sprint(pending[1].Thread) != fmt.Sprint(want) {
+		t.Errorf("threads = %+v and %+v, want none and %+v", pending[0].Thread, pending[1].Thread, want)
+	}
 }
 
 const (
@@ -134,6 +139,21 @@ func TestLinkedInPendingAndPost(t *testing.T) {
 	if pending[1].ParentID != top3 || pending[1].Comment != "And another thing" {
 		t.Errorf("unexpected second thread: %+v", pending[1])
 	}
+	if len(pending[0].Thread) != 0 || len(pending[1].Thread) < 2 || pending[1].Thread[0].Mine {
+		t.Errorf("threads = %+v and %+v", pending[0].Thread, pending[1].Thread)
+	}
+	mine := 0
+	for _, earlier := range pending[1].Thread {
+		if earlier.Mine {
+			mine++
+		}
+		if earlier.Text == "And another thing" {
+			t.Error("the comment being answered is repeated in its own thread")
+		}
+	}
+	if mine == 0 {
+		t.Errorf("the author's earlier reply is not marked in the thread: %+v", pending[1].Thread)
+	}
 
 	reply := pending[0]
 	reply.Reply = "Good question."
@@ -168,7 +188,7 @@ func (fakeProvider) ModelName() string { return "fake" }
 
 func TestDraftFillsRepliesAndSkips(t *testing.T) {
 	provider := fakeProvider{reply: "Here you go:\n```json\n" + `[{"n":1,"reply":"Because the map is read-mostly."},{"n":2,"reply":"","skip_reason":"spam"}]` + "\n```"}
-	drafted, err := NewDrafter(provider).Draft(context.Background(), []Reply{
+	drafted, _, err := NewDrafter(provider).Draft(context.Background(), []Reply{
 		{Platform: PlatformDEV, PostID: "1", CommentID: "aa", Comment: "Why?"},
 		{Platform: PlatformDEV, PostID: "1", CommentID: "bb", Comment: "Buy followers"},
 		{Platform: PlatformDEV, PostID: "1", CommentID: "cc", Comment: "Not in the response"},
@@ -184,6 +204,107 @@ func TestDraftFillsRepliesAndSkips(t *testing.T) {
 	}
 	if drafted[2].Reply != "" || drafted[2].Note == "" {
 		t.Errorf("unexpected missing answer: %+v", drafted[2])
+	}
+}
+
+// scriptedProvider answers each post with its own replies, in turn, repeating
+// the last one.
+type scriptedProvider struct {
+	replies map[string][]string
+	calls   map[string]int
+}
+
+func (s scriptedProvider) Complete(_ context.Context, request llm.Request) (llm.Response, error) {
+	prompt := request.Messages[0].Content.(string)
+	for marker, replies := range s.replies {
+		if strings.Contains(prompt, marker) {
+			reply := replies[min(s.calls[marker], len(replies)-1)]
+			s.calls[marker]++
+			return llm.Response{Content: []llm.Block{{Type: "text", Text: reply}}}, nil
+		}
+	}
+	return llm.Response{}, errors.New("unexpected prompt")
+}
+func (scriptedProvider) ModelName() string { return "scripted" }
+
+type recordingProvider struct{ prompt *string }
+
+func (r recordingProvider) Complete(_ context.Context, request llm.Request) (llm.Response, error) {
+	*r.prompt = request.Messages[0].Content.(string)
+	return llm.Response{Content: []llm.Block{{Type: "text", Text: `[{"n":1,"reply":"a"},{"n":2,"reply":"b"}]`}}}, nil
+}
+func (recordingProvider) ModelName() string { return "recording" }
+
+func TestDraftShowsTheThreadAboveAComment(t *testing.T) {
+	var prompt string
+	long := []Earlier{}
+	for n := 0; n < maxThreadComments+2; n++ {
+		long = append(long, Earlier{Author: "Ann", Text: fmt.Sprintf("earlier %d", n)})
+	}
+	_, _, err := NewDrafter(recordingProvider{&prompt}).Draft(context.Background(), []Reply{
+		{Platform: PlatformDEV, PostID: "1", CommentID: "aa", Author: "Ann", Comment: "Good. Log the rule too.", Thread: []Earlier{
+			{Author: "Ann", Text: "Keep two copies."}, {Author: "Neeraj", Text: "Agreed, I will log the mode.", Mine: true}, {Text: "From LinkedIn"},
+		}},
+		{Platform: PlatformDEV, PostID: "1", CommentID: "bb", Comment: "A top-level comment"},
+		{Platform: PlatformDEV, PostID: "2", CommentID: "cc", Comment: "Long thread", Thread: long},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt, "(earlier comments omitted)\n<earlier by=reader \"Ann\">\nearlier 2\n") || strings.Contains(prompt, "earlier 1\n") {
+		t.Errorf("a long thread was not cut to its newest comments:\n%s", prompt)
+	}
+	_, _, err = NewDrafter(recordingProvider{&prompt}).Draft(context.Background(), []Reply{
+		{Platform: PlatformDEV, PostID: "1", CommentID: "aa", Author: "Ann", Comment: "Good. Log the rule too.", Thread: []Earlier{
+			{Author: "Ann", Text: "Keep two copies."}, {Author: "Neeraj", Text: "Agreed, I will log the mode.", Mine: true}, {Text: "From LinkedIn"},
+		}},
+		{Platform: PlatformDEV, PostID: "1", CommentID: "bb", Comment: "A top-level comment"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "<thread for=\"1\">\n<earlier by=reader \"Ann\">\nKeep two copies.\n</earlier>\n<earlier by=author>\nAgreed, I will log the mode.\n</earlier>\n<earlier by=reader \"unnamed\">\nFrom LinkedIn\n</earlier>\n</thread>\n<comment n=\"1\" author=\"Ann\">\nGood. Log the rule too.\n</comment>"
+	if !strings.Contains(prompt, want) {
+		t.Errorf("the thread is not shown above its comment:\n%s", prompt)
+	}
+	if strings.Count(prompt, "<thread") != 1 {
+		t.Errorf("a comment with no thread got one:\n%s", prompt)
+	}
+}
+
+func TestDraftAcceptsALoneObject(t *testing.T) {
+	provider := fakeProvider{reply: `{"n": 1, "reply": "Log the pair as well."}`}
+	drafted, undrafted, err := NewDrafter(provider).Draft(context.Background(), []Reply{{Platform: PlatformDEV, PostID: "1", CommentID: "aa", Comment: "Log the rule too."}})
+	if err != nil || len(undrafted) != 0 {
+		t.Fatal(err, undrafted)
+	}
+	if len(drafted) != 1 || drafted[0].Reply != "Log the pair as well." {
+		t.Errorf("unexpected draft: %+v", drafted)
+	}
+}
+
+func TestDraftRetriesAndThenLeavesAnUnreadablePostForTheNextRun(t *testing.T) {
+	provider := scriptedProvider{calls: map[string]int{}, replies: map[string][]string{
+		"first post":  {"I could not tell what this refers to.", `[{"n":1,"reply":"Second attempt."}]`},
+		"second post": {"Sorry, no."},
+		"third post":  {`[{"n":1,"reply":"Fine."}]`},
+	}}
+	drafted, undrafted, err := NewDrafter(provider).Draft(context.Background(), []Reply{
+		{Platform: PlatformDEV, PostID: "1", CommentID: "aa", Comment: "a", Context: "first post"},
+		{Platform: PlatformDEV, PostID: "2", CommentID: "bb", Comment: "b", Context: "second post"},
+		{Platform: PlatformDEV, PostID: "3", CommentID: "cc", Comment: "c", Context: "third post"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drafted) != 2 || drafted[0].Reply != "Second attempt." || drafted[1].CommentID != "cc" || drafted[1].Reply != "Fine." {
+		t.Errorf("unexpected drafts: %+v", drafted)
+	}
+	if len(undrafted) != 1 || undrafted[0].PostID != "2" || undrafted[0].Comments != 1 || undrafted[0].Response != "Sorry, no." {
+		t.Errorf("unexpected undrafted: %+v", undrafted)
+	}
+	if provider.calls["second post"] != 2 {
+		t.Errorf("want 2 attempts on the unreadable post, got %d", provider.calls["second post"])
 	}
 }
 
@@ -227,10 +348,21 @@ func TestCollectDEVLeavesReaderToReaderReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	collectDEV(tree, "", "neeraj", func(comment devComment) { got = append(got, comment.IDCode) })
+	chains := map[string]string{}
+	collectDEV(tree, nil, "neeraj", func(comment devComment, above []devComment) {
+		got = append(got, comment.IDCode)
+		var chain []string
+		for _, earlier := range above {
+			chain = append(chain, earlier.IDCode)
+		}
+		chains[comment.IDCode] = strings.Join(chain, ">")
+	})
 	want := "top,mention,tome,orphan"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("pending = %v, want %s", got, want)
+	}
+	if chains["top"] != "" || chains["mention"] != "top" || chains["tome"] != "mine" || chains["orphan"] != "gone" {
+		t.Errorf("chains above the pending comments = %v", chains)
 	}
 }
 

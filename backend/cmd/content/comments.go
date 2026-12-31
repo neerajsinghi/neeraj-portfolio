@@ -60,7 +60,7 @@ func draftReplies(ctx context.Context, args []string) error {
 	}
 
 	client := comments.NewClient(nil)
-	summary := map[string]any{"file": "", "drafted": 0, "skipped": 0, "linkedin": "not checked", "devto": "not checked"}
+	summary := map[string]any{"file": "", "drafted": 0, "skipped": 0, "undrafted": 0, "linkedin": "not checked", "devto": "not checked"}
 	var pending []comments.Reply
 	for _, platform := range strings.Split(*platforms, ",") {
 		switch strings.TrimSpace(platform) {
@@ -106,9 +106,17 @@ func draftReplies(ctx context.Context, args []string) error {
 		}
 	}
 	if len(fresh) > 0 {
-		drafted, err := comments.NewDrafter(llmanthropic.New()).Draft(ctx, fresh)
+		drafted, undrafted, err := comments.NewDrafter(llmanthropic.New()).Draft(ctx, fresh)
 		if err != nil {
 			return err
+		}
+		// These stay out of the reply file, so the next run tries them again.
+		for _, failure := range undrafted {
+			fmt.Fprintf(os.Stderr, "content: warning: %d comment(s) on %s not drafted: %v; the model sent: %q\n", failure.Comments, failure.PostID, failure.Err, failure.Response)
+			summary["undrafted"] = summary["undrafted"].(int) + failure.Comments
+		}
+		if len(drafted) == 0 {
+			return json.NewEncoder(os.Stdout).Encode(summary)
 		}
 		file := comments.File{CreatedAt: time.Now().UTC().Format(time.RFC3339)}
 		if existing, err := comments.ReadFile(*output); err == nil {

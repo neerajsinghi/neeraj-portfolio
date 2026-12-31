@@ -537,6 +537,29 @@ func TestCommentsDraftCarriesOnWhenLinkedInCannotBeRead(t *testing.T) {
 	}
 }
 
+func TestCommentsDraftLeavesAnUnreadableModelAnswerForTheNextRun(t *testing.T) {
+	web := newFakeWeb(t)
+	web.devComments()
+	web.modelSays("I cannot tell what these comments refer to.")
+	output := filepath.Join(t.TempDir(), "replies", "out.json")
+
+	printed, err := capture(t, "comments", "draft", "--platforms", "devto", "--output", output)
+	if err != nil {
+		t.Fatalf("an unreadable model answer took the whole run down: %v", err)
+	}
+	summary := readJSON[map[string]any](t, printed)
+	if summary["drafted"] != float64(0) || summary["skipped"] != float64(0) || summary["undrafted"] != float64(2) || summary["file"] != "" {
+		t.Errorf("summary: %s", printed)
+	}
+	if len(web.to(modelHost)) != 2 {
+		t.Errorf("want one retry, got %d model requests", len(web.to(modelHost)))
+	}
+	// Nothing is recorded, so the comments are still new on the next run.
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a reply file was written for comments that were not drafted")
+	}
+}
+
 func TestLinkedInPostsReadsPublishResults(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, "repo")
