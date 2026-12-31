@@ -191,7 +191,7 @@ func (c *Client) PublishLinkedIn(ctx context.Context, bundle content.Bundle, tok
 		// Commenting needs a permission some member tokens lack. The link must
 		// not be lost, so fall back to editing it into the post body.
 		if commentErr := c.commentOnLinkedInPost(ctx, id, authorURN, "Full write-up: "+link, headers); commentErr != nil {
-			withLink := linkedInCommentary(text+"\n\n"+link, hashtags)
+			withLink := linkedInCommentary(textWithLink(text, link), hashtags)
 			if updateErr := c.updateLinkedInCommentary(ctx, id, withLink, headers); updateErr != nil {
 				warning = strings.TrimSpace(warning + " article link is missing from the post: comment failed (" + commentErr.Error() + ") and so did the edit (" + updateErr.Error() + ");")
 			} else {
@@ -280,6 +280,22 @@ func linkedInText(bundle content.Bundle) (string, string) {
 		text = strings.ReplaceAll(text, link, "")
 	}
 	return plainLinkedInText(text), link
+}
+
+var commentsPointer = regexp.MustCompile(`(?i)\bin the (first )?comments?\b`)
+
+// textWithLink puts the article link in the post body, for when it could not
+// be posted as a comment. The closing line that sends readers to the comments
+// would then point at nothing, so it gives way to one that introduces the link.
+func textWithLink(text, link string) string {
+	text = strings.TrimSpace(text)
+	if cut := strings.LastIndexByte(text, '\n'); commentsPointer.MatchString(text[cut+1:]) {
+		text = strings.TrimSpace(text[:cut+1])
+	}
+	if text == "" {
+		return "Full write-up:\n" + link
+	}
+	return text + "\n\nFull write-up:\n" + link
 }
 
 // linkedInCommentary escapes the body for LinkedIn's "little" format and
