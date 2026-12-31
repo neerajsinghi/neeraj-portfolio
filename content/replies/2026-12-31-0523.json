@@ -1,0 +1,16 @@
+{
+  "created_at": "2026-12-31T05:23:28Z",
+  "replies": [
+    {
+      "platform": "devto",
+      "post_id": "5411090",
+      "post_title": "Stopping Prompt Injection at the Model Gateway",
+      "post_url": "https://dev.to/neeraj_singhi_golang/prompt-injection-at-the-gateway-layer-request-normalization-policy-enforcement-and-the-trust-2cjc",
+      "comment_id": "431g4",
+      "comment_url": "https://dev.to/obsidianstudio/comment/431g4",
+      "author": "OBSIDIAN Studio",
+      "comment": "Good. When you log the mode, log the rule that fired with it too — the confusable pair or the script pair — because both modes flag some of the same strings, and the pair is what an appeal can be checked against. If the skeleton is what gets shown, keep the original beside it in the audit row, or the operator reviewing the block cannot tell which file was named.",
+      "reply": "Logging the pair alongside the mode is the right level of granularity — without it you can't distinguish a coincidental match from a targeted confusable, and an appeal needs that specificity to be actionable. Keeping the original beside the skeleton in the audit row is the other half of that: the skeleton answers why it was flagged, and the original answers what was actually blocked."
+    }
+  ]
+}
