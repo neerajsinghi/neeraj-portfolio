@@ -142,9 +142,14 @@ jobs:
           elif [[ "$linkedin" == "error" ]]; then
             echo "::warning::LinkedIn comments could not be read; see the log. DEV comments were still checked."
           fi
+          undrafted="$(jq -r '.undrafted' "$RUNNER_TEMP/summary.json")"
+          if [[ "$undrafted" != "0" ]]; then
+            echo "::warning::$undrafted comment(s) were not drafted: the model's answer could not be read; see the log. The next run tries them again."
+          fi
           {
             echo "### Comment check"
             echo "- New comments: $(jq -r '.drafted' "$RUNNER_TEMP/summary.json") drafted, $(jq -r '.skipped' "$RUNNER_TEMP/summary.json") left unanswered on purpose"
+            echo "- Not drafted, to be retried: $undrafted"
             echo "- DEV: $(jq -r '.devto' "$RUNNER_TEMP/summary.json")"
             echo "- LinkedIn: $linkedin"
           } >> "$GITHUB_STEP_SUMMARY"
