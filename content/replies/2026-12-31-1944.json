@@ -1,0 +1,16 @@
+{
+  "created_at": "2026-12-31T19:44:29Z",
+  "replies": [
+    {
+      "platform": "devto",
+      "post_id": "5424407",
+      "post_title": "Go Timer Resets Fire Twice Under Load",
+      "post_url": "https://dev.to/neeraj_singhi_golang/go-timer-resets-fire-twice-under-load-506o",
+      "comment_id": "438j8",
+      "comment_url": "https://dev.to/pietrzakadrian/comment/438j8",
+      "author": "Adrian Pietrzak",
+      "comment": "Check the go line in go.mod before auditing anything. Since Go 1.23, for modules that declare 1.23 or later, timer channels are unbuffered and no stale value can be received after Stop or Reset, so your printed-twice example blocks on the second receive instead and a plain t.Reset(d) is enough. The behaviour you describe still applies with an older go line or with GODEBUG=asynctimerchan=1.",
+      "reply": "That's a genuinely important clarification and I should have called it out in the post. You're right: with a go 1.23 or later directive in go.mod the runtime changed timer semantics so the drain-before-reset pattern is no longer necessary, and forcing the old behavior requires opting back in with asynctimerchan=1. I'll add a note at the top so readers know to check their go line before applying the fix mechanically."
+    }
+  ]
+}
