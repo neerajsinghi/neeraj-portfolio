@@ -1,0 +1,16 @@
+{
+  "created_at": "2026-12-31T12:26:41Z",
+  "replies": [
+    {
+      "platform": "devto",
+      "post_id": "5380612",
+      "post_title": "Fixing Kafka Rebalance Storms with Static Membership",
+      "post_url": "https://dev.to/neeraj_singhi_golang/kafka-consumer-group-rebalancing-under-partition-skew-lag-accumulation-rebalance-storm-and-the-2g66",
+      "comment_id": "435fo",
+      "comment_url": "https://dev.to/robertpaschal/comment/435fo",
+      "author": "Odinaka Robert Nnamani",
+      "comment": "the group.instance.id point is the same shape really, the config looks right until a reschedule quietly takes the identity away. checking the negotiated strategy during rollout instead of after is the habit to steal.",
+      "reply": "Agreed, and the two points reinforce each other: a bad instance ID means the restart that static membership was supposed to absorb triggers a full rebalance anyway, so checking the negotiated protocol during rollout catches both failure modes at once rather than discovering them from lag graphs after the fact."
+    }
+  ]
+}
