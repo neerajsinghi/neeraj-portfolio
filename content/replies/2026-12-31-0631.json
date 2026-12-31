@@ -1,0 +1,16 @@
+{
+  "created_at": "2026-12-31T06:31:39Z",
+  "replies": [
+    {
+      "platform": "devto",
+      "post_id": "5411090",
+      "post_title": "Stopping Prompt Injection at the Model Gateway",
+      "post_url": "https://dev.to/neeraj_singhi_golang/prompt-injection-at-the-gateway-layer-request-normalization-policy-enforcement-and-the-trust-2cjc",
+      "comment_id": "434am",
+      "comment_url": "https://dev.to/obsidianstudio/comment/434am",
+      "author": "OBSIDIAN Studio",
+      "comment": "Agreed on both. One addition for the audit row: log the span of the matched substring in the original alongside the skeleton, so an appeal can point at the exact bytes that fired the rule rather than re-running the match. And give the pair a stable id - the two normalized items sorted - so blocks can be counted per pair over time and a pattern that keeps recurring stands out of the log. The original beside the skeleton plus that span is the smallest row that answers both why and what.",
+      "reply": "Logging the matched span in the original is the piece I was missing: without it an appeal still has to re-run the detection to know exactly which bytes fired, which defeats the point of the audit record. The stable pair ID from sorted normalized items is a clean way to get per-pair counts without schema changes — that plus the span makes the row self-contained for both appeal and trend analysis."
+    }
+  ]
+}
