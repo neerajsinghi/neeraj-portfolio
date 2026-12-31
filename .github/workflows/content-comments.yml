@@ -1,8 +1,7 @@
 name: Content - Comment Replies
 
-# Looks for reader comments that have no answer yet on recent DEV articles and
-# LinkedIn posts, drafts a reply to each, and opens a pull request with the
-# batch. A reader's reply to another reader gets no draft. Nothing is posted
+# Looks for reader comments that have no answer yet on recent DEV articles,
+# drafts a reply to each, and opens a pull request with the batch. A reader's reply to another reader gets no draft. Nothing is posted
 # here: merging that pull request is the approval, and Content - Post Replies
 # does the posting.
 #
@@ -10,12 +9,15 @@ name: Content - Comment Replies
 # opening a second one. Closing a reply pull request without merging declines
 # the whole batch: its comments are treated as handled and not drafted again.
 #
-# LinkedIn: reading comments needs the r_member_social permission, which
-# LinkedIn grants to few apps. Without it this run still handles DEV and says
-# in its summary that LinkedIn comments could not be read.
+# LinkedIn is not checked by default: reading comments needs the
+# r_member_social permission, which LinkedIn has not granted to this app, so
+# LinkedIn comments are answered by hand. Once the token has that permission,
+# set CONTENT_COMMENTS_PLATFORMS to "devto,linkedin" to check both.
 #
 # Controls:
 #   - repository variable CONTENT_COMMENTS=false pauses the schedule
+#   - repository variable CONTENT_COMMENTS_PLATFORMS picks what is checked:
+#     "devto" (the default) or "devto,linkedin"
 #   - run manually at any time
 
 on:
@@ -45,6 +47,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      PLATFORMS: ${{ vars.CONTENT_COMMENTS_PLATFORMS || 'devto' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,6 +74,7 @@ jobs:
           echo "file=content/replies/${branch#content/replies-}.json" >> "$GITHUB_OUTPUT"
 
       - name: Collect recent LinkedIn posts
+        if: contains(env.PLATFORMS, 'linkedin')
         run: |
           set -euo pipefail
           # The publish workflows keep each post's id as a publish-result
@@ -132,7 +136,11 @@ jobs:
             echo "Invalid days: $DAYS" >&2
             exit 1
           fi
-          go run ./cmd/content comments draft --days "$DAYS" \
+          if [[ ! "$PLATFORMS" =~ ^(devto|linkedin)(,(devto|linkedin))?$ ]]; then
+            echo "Invalid CONTENT_COMMENTS_PLATFORMS: $PLATFORMS" >&2
+            exit 1
+          fi
+          go run ./cmd/content comments draft --days "$DAYS" --platforms "$PLATFORMS" \
             --output "../$REPLY_FILE" --known-dir ../content/replies --known-dir "$RUNNER_TEMP/declined" \
             --publish-results "$RUNNER_TEMP/published" --repo-root .. | tee "$RUNNER_TEMP/summary.json"
           echo "drafted=$(jq -r '(.drafted + .skipped)' "$RUNNER_TEMP/summary.json")" >> "$GITHUB_OUTPUT"
