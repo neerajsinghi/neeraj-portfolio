@@ -1,8 +1,12 @@
 # Comment replies
 
 Reply batches drafted by **Content - Comment Replies**. Each file lists reader
-comments on DEV articles and LinkedIn posts that have no answer yet, with a
-drafted reply for each.
+comments on DEV articles that have no answer yet, with a drafted reply for each.
+
+LinkedIn comments are not checked at present: LinkedIn has not granted this app
+the permission to read them, so answer those by hand. What this file says about
+LinkedIn applies once the repository variable `CONTENT_COMMENTS_PLATFORMS` is
+set to `devto,linkedin`.
 
 Only comments addressed to you are listed: comments on the post itself and
 replies to your own comments. A reader replying to another reader is their
