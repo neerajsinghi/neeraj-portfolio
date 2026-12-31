@@ -288,11 +288,28 @@ func TestPublishLinkedInEditsLinkIntoPostWhenCommentIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PublishLinkedIn() error = %v", err)
 	}
-	if !strings.Contains(api.update, "https://neerajsinghi.com/blogs/x") || !strings.HasSuffix(api.update, `{hashtag|\#|golang}`) {
-		t.Fatalf("fallback edit should add the link before the hashtags: %q", api.update)
+	// The line sending readers to the comments is replaced, not kept above a
+	// link that is no longer in the comments.
+	want := "Claim.\n\nFull write-up:\nhttps://neerajsinghi.com/blogs/x\n\n{hashtag|\\#|golang}"
+	if api.update != want {
+		t.Fatalf("fallback edit mismatch:\n got %q\nwant %q", api.update, want)
 	}
 	if !strings.Contains(result.Warning, "placed in the post body") {
 		t.Fatalf("warning = %q", result.Warning)
+	}
+}
+
+func TestTextWithLinkOnlyDropsAClosingCommentsPointer(t *testing.T) {
+	for text, want := range map[string]string{
+		"Claim.\n\nFull write-up in the comments.":           "Claim.\n\nFull write-up:\nL",
+		"Claim.\n\nLink in the first comment":                "Claim.\n\nFull write-up:\nL",
+		"Argue it out in the comments.\n\nThe fix is small.": "Argue it out in the comments.\n\nThe fix is small.\n\nFull write-up:\nL",
+		"Claim.":                         "Claim.\n\nFull write-up:\nL",
+		"Full write-up in the comments.": "Full write-up:\nL",
+	} {
+		if got := textWithLink(text, "L"); got != want {
+			t.Errorf("textWithLink(%q) = %q, want %q", text, got, want)
+		}
 	}
 }
 
