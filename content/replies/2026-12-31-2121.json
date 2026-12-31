@@ -1,0 +1,16 @@
+{
+  "created_at": "2026-12-31T21:21:39Z",
+  "replies": [
+    {
+      "platform": "devto",
+      "post_id": "5380612",
+      "post_title": "Fixing Kafka Rebalance Storms with Static Membership",
+      "post_url": "https://dev.to/neeraj_singhi_golang/kafka-consumer-group-rebalancing-under-partition-skew-lag-accumulation-rebalance-storm-and-the-2g66",
+      "comment_id": "4396g",
+      "comment_url": "https://dev.to/robertpaschal/comment/4396g",
+      "author": "Odinaka Robert Nnamani",
+      "comment": "The negotiated protocol is the ground truth the config only claims. Two members can read the same config and still negotiate differently during a rolling deploy, so watching the negotiation catches the mismatch while it is still one member, not the whole group.",
+      "reply": "That framing is exactly right: the config is a declaration of intent, the negotiated protocol is what the coordinator actually decided. Watching it per-member during the rollout means you catch the mismatch when it costs one pod's worth of rebalance, not when the entire group has rolled and the lag graphs are already telling the story."
+    }
+  ]
+}
