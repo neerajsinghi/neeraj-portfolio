@@ -1,0 +1,28 @@
+{
+  "title": "Review-by-Diff-Size Kills Architectural Thinking",
+  "slug": "review-by-diff-size-damages-backend-teams",
+  "description": "How using diff size as a proxy for review depth quietly erodes architectural judgment on backend teams.",
+  "tags": [
+    "backend",
+    "code-review",
+    "engineering-culture",
+    "distributed-systems"
+  ],
+  "article_markdown": "",
+  "linkedin_post": "Approving small PRs fast and stalling on large ones trains your team to optimize for merge speed, not correctness.\n\nThis is the quiet damage of review-by-diff-size: the implicit signal that a 20-line change is safe and a 400-line change needs scrutiny. Neither assumption holds in distributed systems work.\n\nA microservice change that swaps a synchronous database call for an async Kafka publish might touch 15 lines. It is also a durability boundary shift. If the downstream consumer fails mid-processing, that event may be lost or double-processed depending on your offset commit strategy. The diff is small. The blast radius is not.\n\nWhen teams treat line count as a trust signal, reviewers stop asking what the change assumes about the system and start asking whether the change looks clean. Those are different questions. One surfaces hidden coupling and failure modes. The other catches formatting.\n\nOver time, the architecture accumulates decisions that looked fine at the diff level but were never evaluated at the system level. No single reviewer made a bad call. The process just never asked the right question.\n\nDiff size is a workload signal. It is not a risk signal. Those two things need to be tracked separately.",
+  "social_post": "Approving small PRs fast and stalling on large ones trains your team to optimize for merge speed, not correctness. Diff size is a workload signal. It is not a risk signal. Those two need to be tracked separately.",
+  "created_at": "2026-12-31T22:35:02Z",
+  "type": "linkedin",
+  "image_headline": "Diff size is a workload signal, not a risk signal.",
+  "hashtags": [
+    "softwareengineering",
+    "backend",
+    "engineeringleadership"
+  ],
+  "cover": {
+    "id": "cover",
+    "alt": "Diff size is a workload signal, not a risk signal.",
+    "path": "content/images/2027-01-01-linkedin/cover.png",
+    "url": "https://raw.githubusercontent.com/neerajsinghi/neeraj-portfolio/main/content/images/2027-01-01-linkedin/cover.png"
+  }
+}
